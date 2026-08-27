@@ -40,4 +40,11 @@ function syncWechatCloudfunctions(): Plugin {
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [uni(), syncWechatCloudfunctions()],
+  css: {
+    preprocessorOptions: {
+      scss: {
+        silenceDeprecations: ["legacy-js-api", "import"],
+      },
+    },
+  },
 });

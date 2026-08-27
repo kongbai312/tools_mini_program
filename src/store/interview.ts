@@ -21,6 +21,7 @@ import {
 } from './interviewSeed'
 
 export type PracticeMode = 'ordered' | 'random'
+export type PracticeScope = 'all' | 'wrong' | 'allWrong'
 
 export interface InterviewBank extends InterviewBankSeed {
   questionCount: number
@@ -158,6 +159,7 @@ export const useInterviewStore = defineStore('interview', {
     orderedIds: [] as string[],
     currentIndex: 0,
     practiceMode: 'ordered' as PracticeMode,
+    practiceScope: 'all' as PracticeScope,
     selectedQuestionId: '' as string,
     answeredIndex: null as number | null,
     manualAnswer: '' as string,
@@ -181,12 +183,50 @@ export const useInterviewStore = defineStore('interview', {
       return Math.max(this.orderedIds.indexOf(this.selectedQuestionId), 0)
     },
     totalCount(): number {
-      return this.questions.length
+      return this.practiceQuestions.length
+    },
+    practiceQuestions(): InterviewQuestion[] {
+      if (this.practiceScope === 'allWrong') {
+        return this.allWrongQuestions
+      }
+      if (this.practiceScope === 'wrong') {
+        return this.wrongIds
+          .map((id) => this.questionMap[id])
+          .filter((item): item is InterviewQuestion => Boolean(item))
+      }
+      return this.questions
+    },
+    allWrongQuestions(): InterviewQuestion[] {
+      return this.banks.flatMap((bank) => this.getWrongQuestionsByBank(bank.id))
+    },
+    allWrongCount(): number {
+      return this.allWrongQuestions.length
     },
     wrongQuestions(): InterviewQuestion[] {
       return this.wrongIds
         .map((id) => this.questionMap[id])
         .filter((item): item is InterviewQuestion => Boolean(item))
+    },
+    getWrongQuestionsByBank(): (bankId: string) => InterviewQuestion[] {
+      return (bankId: string) => {
+        const progress = this.bankProgressMap[bankId] ?? {
+          bankId,
+          wrongIds: [],
+          practiceMode: 'ordered',
+          lastQuestionId: null,
+          updatedAt: 0,
+        }
+        const bankQuestionMap = (this.questionBankMap[bankId] || []).reduce<Record<string, InterviewQuestion>>((acc, item) => {
+          acc[item.id] = item
+          return acc
+        }, {})
+        return progress.wrongIds
+          .map((id) => bankQuestionMap[id] || this.questionMap[id])
+          .filter((item): item is InterviewQuestion => Boolean(item))
+      }
+    },
+    getWrongCountByBank(): (bankId: string) => number {
+      return (bankId: string) => this.getWrongQuestionsByBank(bankId).length
     },
     masteredCount(): number {
       return Math.max(this.questions.length - this.wrongIds.length, 0)
@@ -215,7 +255,8 @@ export const useInterviewStore = defineStore('interview', {
       }
     },
     rebuildIndex() {
-      const ordered = this.practiceMode === 'random' ? shuffle(this.questions.map((item) => item.id)) : this.questions.map((item) => item.id)
+      const sourceIds = this.practiceQuestions.map((item) => item.id)
+      const ordered = this.practiceMode === 'random' ? shuffle(sourceIds) : sourceIds
       this.orderedIds = ordered
       if (!this.selectedQuestionId || !ordered.includes(this.selectedQuestionId)) {
         this.selectedQuestionId = ordered[0] ?? ''
@@ -271,7 +312,25 @@ export const useInterviewStore = defineStore('interview', {
       const progress = this.loadBankProgress(bankId)
       const list = bankQuestions.map((question) => buildQuestionView(question, progress))
       this.questionBankMap[bankId] = list
+      list.forEach((question) => {
+        this.questionMap[question.id] = question
+      })
       return list
+    },
+    async prepareAllBankWrongData() {
+      await Promise.all(this.banks.map(async (bank) => {
+        try {
+          const cloudProgress = await fetchInterviewProgress(bank.id)
+          if (cloudProgress) {
+            this.bankProgressMap[bank.id] = cloudProgress
+          }
+          await this.loadQuestionsForBank(bank.id)
+        } catch {
+          await this.loadQuestionsForBank(bank.id)
+        }
+      }))
+      saveLocalProgressMap(this.bankProgressMap)
+      this.rebuildIndex()
     },
     async syncProgress(payload: BankProgressState) {
       if (this.syncing) return false
@@ -352,7 +411,13 @@ export const useInterviewStore = defineStore('interview', {
     setPracticeMode(mode: PracticeMode) {
       this.practiceMode = mode
       this.rebuildIndex()
-      this.persistCurrentProgress()
+      if (this.practiceScope !== 'allWrong') {
+        this.persistCurrentProgress()
+      }
+    },
+    setPracticeScope(scope: PracticeScope) {
+      this.practiceScope = scope
+      this.rebuildIndex()
     },
     pickQuestion(id: string) {
       if (!this.questionMap[id]) return
@@ -362,7 +427,9 @@ export const useInterviewStore = defineStore('interview', {
       this.feedback = ''
       this.isCorrect = null
       this.currentIndex = Math.max(this.orderedIds.indexOf(id), 0)
-      this.persistCurrentProgress()
+      if (this.practiceScope !== 'allWrong') {
+        this.persistCurrentProgress()
+      }
     },
     nextQuestion() {
       if (!this.orderedIds.length) return
@@ -384,25 +451,59 @@ export const useInterviewStore = defineStore('interview', {
       this.isCorrect = correct
       this.feedback = correct ? '答对了，继续下一题。' : `正确答案：${current.answerText}`
       const question = this.questionMap[current.id]
+      const progress = this.loadBankProgress(current.bankId)
+      let nextWrongIds = current.bankId === this.activeBankId ? [...this.wrongIds] : [...progress.wrongIds]
       if (question) {
         question.attempts += 1
         if (correct) {
           question.correctCount += 1
-          this.wrongIds = this.wrongIds.filter((id) => id !== current.id)
+          nextWrongIds = nextWrongIds.filter((id) => id !== current.id)
         } else {
           question.wrongCount += 1
-          if (!this.wrongIds.includes(current.id)) this.wrongIds.unshift(current.id)
+          if (!nextWrongIds.includes(current.id)) nextWrongIds.unshift(current.id)
         }
       }
-      this.persistCurrentProgress()
+      const payload: BankProgressState = {
+        ...progress,
+        bankId: current.bankId,
+        wrongIds: nextWrongIds,
+        practiceMode: current.bankId === this.activeBankId ? this.practiceMode : progress.practiceMode,
+        lastQuestionId: current.id,
+        updatedAt: Date.now(),
+      }
+      this.bankProgressMap[current.bankId] = payload
+      if (current.bankId === this.activeBankId) {
+        this.wrongIds = nextWrongIds
+      }
+      saveLocalProgressMap(this.bankProgressMap)
+      void this.syncProgress(payload)
+      if (this.practiceScope === 'wrong' || this.practiceScope === 'allWrong') {
+        this.rebuildIndex()
+      }
       return correct
     },
     setManualAnswer(value: string) {
       this.manualAnswer = value
     },
     removeFromWrongBook(questionId: string) {
-      this.wrongIds = this.wrongIds.filter((id) => id !== questionId)
-      this.persistCurrentProgress()
+      const question = this.questionMap[questionId]
+        || Object.values(this.questionBankMap).flat().find((item) => item.id === questionId)
+      const bankId = question?.bankId || this.activeBankId
+      if (!bankId) return
+      const progress = this.loadBankProgress(bankId)
+      const payload: BankProgressState = {
+        ...progress,
+        bankId,
+        wrongIds: progress.wrongIds.filter((id) => id !== questionId),
+        updatedAt: Date.now(),
+      }
+      this.bankProgressMap[bankId] = payload
+      if (bankId === this.activeBankId) {
+        this.wrongIds = payload.wrongIds
+      }
+      saveLocalProgressMap(this.bankProgressMap)
+      void this.syncProgress(payload)
+      this.rebuildIndex()
     },
     async createBank(draft: BankDraft) {
       const bank: InterviewBank = {
