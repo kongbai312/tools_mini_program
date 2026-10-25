@@ -1,14 +1,17 @@
 <template>
-  <view class="sgx-header" :class="`sgx-header--${tone}`">
-    <view class="status-placeholder" :style="{ height: layout.navBarHeight + 'px' }" />
-    <view class="header-bar">
+  <view class="sgx-header" :class="`sgx-header--${props.tone}`">
+    <view
+      class="status-placeholder"
+      :style="{ height: (props.compact ? layout.statusBarHeight : layout.navBarHeight) + 'px' }"
+    />
+    <view class="header-bar" :style="props.compact ? { height: layout.navContentHeight + 'px' } : undefined">
       <view class="header-back" :style="{ left: padLeft + 'px' }">
         <view class="back-btn" @tap="onBack">
           <text class="back-icon">‹</text>
         </view>
       </view>
 
-      <text class="header-title">{{ title }}</text>
+      <text class="header-title">{{ props.title }}</text>
 
       <view class="header-actions" :style="{ right: padRight + 'px' }">
         <slot name="right" />
@@ -21,12 +24,13 @@
 import { computed } from 'vue'
 import { useNavBarLayout } from '@/composables/useNavBarLayout'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title: string
     tone?: 'default' | 'soft'
+    compact?: boolean
   }>(),
-  { tone: 'default' },
+  { tone: 'default', compact: false },
 )
 
 const emit = defineEmits<{

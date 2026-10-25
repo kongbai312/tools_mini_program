@@ -1,6 +1,6 @@
 <template>
   <view class="page">
-    <PageHeader title="题库详情" tone="soft" />
+    <PageHeader title="题库详情" tone="soft" compact />
     <scroll-view class="scroll" scroll-y>
       <view class="head">
         <view class="title-row">
@@ -8,7 +8,6 @@
             <text class="bank-logo-text">{{ bank?.name?.slice(0, 1) || '题' }}</text>
           </view>
           <view class="title-copy">
-            <text class="kicker">Interview Bank</text>
             <text class="bank-title">{{ bank?.name || '题库详情' }}</text>
           </view>
         </view>
@@ -46,17 +45,23 @@
           <text class="section-title">题目列表</text>
           <text class="section-sub">{{ filtered.length }} 道题</text>
         </view>
-        <view class="add-btn" @tap="openForm">
+        <view class="add-btn" @tap="openForm()">
           <text class="add-plus">+</text>
           <text class="add-text">新增题目</text>
         </view>
       </view>
 
       <view class="list">
-        <view v-for="item in pageItems" :key="item.id" class="item">
+        <view v-if="loading" class="content-loading">
+          <view class="loading-spinner"></view>
+          <text class="loading-title">正在加载题目</text>
+          <text class="loading-desc">正在同步题库内容，请稍候…</text>
+        </view>
+
+        <view v-else v-for="item in pageItems" :key="item.id" class="item">
           <view class="item-main" @tap="openForm(item.id)">
             <text class="item-title">{{ item.title }}</text>
-            <text class="item-meta">{{ item.type === 'choice' ? '选择题' : '问答题' }} · {{ item.tags.join(' / ') }}</text>
+            <text class="item-meta">{{ item.type === 'choice' ? '选择题' : '问答题' }}</text>
             <text class="item-answer" v-if="item.type === 'qa'">{{ item.answerText }}</text>
           </view>
           <view class="item-actions">
@@ -66,13 +71,13 @@
           </view>
         </view>
 
-        <view v-if="!pageItems.length" class="empty">
+        <view v-if="!loading && !pageItems.length" class="empty">
           <text class="empty-title">没有匹配题目</text>
           <text class="empty-sub">换个关键词搜索，或新增一道题目。</text>
         </view>
       </view>
 
-      <view class="pager">
+      <view v-if="!loading" class="pager">
         <view class="pager-btn" @tap="prevPage"><text class="pager-text">上一页</text></view>
         <text class="pager-meta">第 {{ page }} / {{ totalPages }} 页</text>
         <view class="pager-btn" @tap="nextPage"><text class="pager-text">下一页</text></view>
@@ -93,6 +98,7 @@ const page = ref(1)
 const pageSize = 8
 const keyword = ref('')
 const submittedKeyword = ref('')
+const loading = ref(true)
 
 const bank = computed(() => store.banks.find((item) => item.id === bankId.value))
 
@@ -100,7 +106,7 @@ const allItems = computed(() => store.questionBankMap[bankId.value] || [])
 const filtered = computed(() => {
   const q = submittedKeyword.value.trim().toLowerCase()
   if (!q) return allItems.value
-  return allItems.value.filter((item) => [item.title, item.analysis, item.answerText, item.tags.join(' ')].join(' ').toLowerCase().includes(q))
+  return allItems.value.filter((item) => [item.title, item.analysis, item.answerText].join(' ').toLowerCase().includes(q))
 })
 const totalPages = computed(() => Math.max(Math.ceil(filtered.value.length / pageSize), 1))
 const pageItems = computed(() => {
@@ -116,12 +122,20 @@ onLoad((query = {}) => {
 })
 
 onShow(() => {
-  void store.init().then(() => {
-    if (bankId.value) {
-      void store.setActiveBank(bankId.value)
-    }
-  })
+  void loadBankData()
 })
+
+async function loadBankData() {
+  loading.value = true
+  try {
+    await store.init()
+    if (bankId.value && store.banks.some((item) => item.id === bankId.value)) {
+      await store.setActiveBank(bankId.value)
+    }
+  } finally {
+    loading.value = false
+  }
+}
 
 function openForm(questionId = '') {
   uni.navigateTo({ url: `/subpackage/toolbox/interview/question-form/index?bankId=${bankId.value}${questionId ? `&questionId=${questionId}` : ''}` })
@@ -138,6 +152,8 @@ function removeQuestion(questionId: string) {
     success: (res) => {
       if (!res.confirm) return
       void store.deleteQuestion(questionId)
+        .then(() => uni.showToast({ title: '删除成功', icon: 'success' }))
+        .catch((error) => uni.showToast({ title: error instanceof Error ? error.message : '删除失败', icon: 'none' }))
     },
   })
 }
@@ -153,6 +169,7 @@ function nextPage() {
 
 <style scoped lang="scss">
 .page {
+  position: relative;
   min-height: 100vh;
   background:
     radial-gradient(circle at 14% 10%, rgba(245, 158, 11, 0.16) 0, rgba(245, 158, 11, 0) 170rpx),
@@ -163,6 +180,48 @@ function nextPage() {
   height: calc(100vh - 88rpx);
   padding: 0 28rpx 40rpx;
   box-sizing: border-box;
+}
+
+.content-loading {
+  min-height: 250rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  border: 1rpx solid rgba(148, 163, 184, .16);
+  border-radius: 28rpx;
+  background: rgba(255, 255, 255, .88);
+  box-shadow: 0 14rpx 36rpx rgba(15, 23, 42, .07);
+}
+
+.loading-spinner {
+  width: 54rpx;
+  height: 54rpx;
+  border: 6rpx solid #dbe7f0;
+  border-top-color: #0f766e;
+  border-radius: 50%;
+  animation: loading-spin .8s linear infinite;
+}
+
+.loading-title {
+  display: block;
+  margin-top: 14rpx;
+  color: #172554;
+  font-size: 27rpx;
+  font-weight: 800;
+}
+
+.loading-desc {
+  display: block;
+  margin-top: 2rpx;
+  text-align: center;
+  color: #8491a2;
+  font-size: 21rpx;
+}
+
+@keyframes loading-spin {
+  to { transform: rotate(360deg); }
 }
 
 .head {
@@ -202,13 +261,6 @@ function nextPage() {
   flex: 1;
 }
 
-.kicker {
-  display: block;
-  font-size: 20rpx;
-  line-height: 1.2;
-  font-weight: 800;
-  color: rgba(255, 255, 255, 0.58);
-}
 
 .bank-title {
   display: block;

@@ -1,11 +1,25 @@
 <template>
   <view class="interview-home">
-    <PageHeader title="面试题" tone="soft" />
+    <view class="home-header" :style="{ height: `${layout.navBarHeight}px` }">
+      <view class="status-placeholder" :style="{ height: `${layout.statusBarHeight}px` }" />
+      <view class="header-bar" :style="{ height: `${layout.navContentHeight}px` }">
+        <view class="header-back" @tap="goBack">
+          <text class="back-icon">‹</text>
+        </view>
+        <text class="header-title">面试题</text>
+      </view>
+    </view>
 
-    <scroll-view class="home-scroll" scroll-y>
+    <scroll-view
+      class="home-scroll"
+      scroll-y
+      :enhanced="true"
+      :bounces="false"
+      :show-scrollbar="false"
+      :style="{ top: `${layout.navBarHeight}px` }"
+    >
       <view class="hero">
         <view class="hero-copy">
-          <text class="hero-kicker">学习工作台</text>
           <text class="hero-title">面试题训练</text>
           <text class="hero-sub">管理题库、快速刷题、复盘错题，把零散准备收进一个清爽流程。</text>
         </view>
@@ -59,7 +73,9 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '../shiguangxu/components/PageHeader.vue'
+import { useNavBarLayout } from '@/composables/useNavBarLayout'
+
+const { layout } = useNavBarLayout()
 
 const entries = [
   {
@@ -91,18 +107,83 @@ const entries = [
 function go(url: string) {
   uni.navigateTo({ url })
 }
+
+function goBack() {
+  uni.navigateBack()
+}
 </script>
 
 <style lang="scss" scoped>
 .interview-home {
-  min-height: 100vh;
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  overflow: hidden;
   background:
     radial-gradient(circle at 16% 8%, rgba(250, 204, 21, 0.2) 0, rgba(250, 204, 21, 0) 180rpx),
     linear-gradient(180deg, #f4f1ff 0%, #f8fafc 36%, #fff8ed 100%);
 }
 
+.home-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, #ede9fe 0%, #f5f3ff 100%);
+}
+
+.status-placeholder {
+  width: 100%;
+}
+
+.header-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.header-back {
+  position: absolute;
+  left: 24rpx;
+  top: 50%;
+  width: 56rpx;
+  height: 56rpx;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1rpx solid rgba(139, 92, 246, 0.12);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.back-icon {
+  margin-top: -4rpx;
+  color: #7c3aed;
+  font-size: 40rpx;
+  line-height: 1;
+}
+
+.header-title {
+  max-width: 50%;
+  overflow: hidden;
+  color: #312e81;
+  font-size: 32rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .home-scroll {
-  height: calc(100vh - 88rpx);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overscroll-behavior: none;
   padding: 0 28rpx 40rpx;
   box-sizing: border-box;
 }

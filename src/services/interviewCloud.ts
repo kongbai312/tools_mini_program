@@ -19,9 +19,16 @@ export interface InterviewQuestionDoc extends InterviewQuestionSeed {
 export interface InterviewProgressSnapshot {
   bankId: string
   wrongIds: string[]
+  questionStats: Record<string, InterviewQuestionStats>
   practiceMode: 'ordered' | 'random'
   lastQuestionId: string | null
   updatedAt: number
+}
+
+export interface InterviewQuestionStats {
+  attempts: number
+  correctCount: number
+  wrongCount: number
 }
 
 interface InterviewProgressDoc extends InterviewProgressSnapshot {
@@ -71,6 +78,7 @@ function normalizeQuestion(doc: Partial<InterviewQuestionDoc>): InterviewQuestio
     analysis: typeof doc.analysis === 'string' ? doc.analysis : '',
     tags: Array.isArray(doc.tags) ? doc.tags.filter((value): value is string => typeof value === 'string') : [],
     imageUrl: typeof doc.imageUrl === 'string' ? doc.imageUrl : undefined,
+    imageUrls: Array.isArray(doc.imageUrls) ? doc.imageUrls.filter((value): value is string => typeof value === 'string') : typeof doc.imageUrl === 'string' && doc.imageUrl ? [doc.imageUrl] : [],
   }
 }
 
@@ -78,6 +86,18 @@ function normalizeProgress(doc: Partial<InterviewProgressDoc>): InterviewProgres
   return {
     bankId: typeof doc.bankId === 'string' ? doc.bankId : '',
     wrongIds: Array.isArray(doc.wrongIds) ? doc.wrongIds.filter((value): value is string => typeof value === 'string') : [],
+    questionStats: doc.questionStats && typeof doc.questionStats === 'object'
+      ? Object.entries(doc.questionStats).reduce<Record<string, InterviewQuestionStats>>((stats, [questionId, value]) => {
+        if (!value || typeof value !== 'object') return stats
+        const item = value as Partial<InterviewQuestionStats>
+        stats[questionId] = {
+          attempts: typeof item.attempts === 'number' ? item.attempts : 0,
+          correctCount: typeof item.correctCount === 'number' ? item.correctCount : 0,
+          wrongCount: typeof item.wrongCount === 'number' ? item.wrongCount : 0,
+        }
+        return stats
+      }, {})
+      : {},
     practiceMode: doc.practiceMode === 'random' ? 'random' : 'ordered',
     lastQuestionId: typeof doc.lastQuestionId === 'string' ? doc.lastQuestionId : null,
     updatedAt: typeof doc.updatedAt === 'number' ? doc.updatedAt : 0,

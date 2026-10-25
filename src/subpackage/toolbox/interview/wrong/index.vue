@@ -1,19 +1,7 @@
 <template>
   <view class="page">
-    <PageHeader title="错题本" tone="soft" />
+    <PageHeader title="错题本" tone="soft" compact />
     <scroll-view class="scroll" scroll-y>
-      <view class="hero">
-        <view class="hero-copy">
-          <text class="hero-kicker">Review Center</text>
-          <text class="hero-title">错题复盘</text>
-          <text class="hero-sub">选择单个题库复盘，也可以把全部题库的错题合在一起刷。</text>
-        </view>
-        <view class="hero-stat">
-          <text class="hero-stat-num">{{ totalWrongCount }}</text>
-          <text class="hero-stat-label">全部错题</text>
-        </view>
-      </view>
-
       <view class="selector-card">
         <view class="selector-head">
           <view>
@@ -34,7 +22,7 @@
                 <text class="dropdown-sub">{{ selectedSub }}</text>
               </view>
             </view>
-            <text class="dropdown-arrow">⌄</text>
+            <image class="dropdown-arrow" src="/static/imgs/interview-chevron-down.svg" mode="aspectFit" />
           </view>
         </picker>
       </view>
@@ -42,22 +30,47 @@
       <view class="list-head">
         <view>
           <text class="list-title">{{ selectedTitle }}</text>
-          <text class="list-sub">错题 {{ selectedWrongCount }} 道</text>
         </view>
         <view v-if="selectedWrongCount" class="practice-btn" @tap="openPractice()">
           <text class="practice-btn-text">开始复盘</text>
         </view>
       </view>
 
+      <view class="search-bar">
+        <text class="search-icon">⌕</text>
+        <input
+          class="search-input"
+          :value="searchInput"
+          placeholder="搜索题目标题"
+          placeholder-class="search-placeholder"
+          confirm-type="search"
+          @input="onSearchInput"
+          @confirm="applySearch"
+        />
+        <text v-if="searchInput || searchKeyword" class="search-clear" @tap="clearSearch">清除</text>
+        <text class="search-submit" @tap="applySearch">搜索</text>
+      </view>
+
       <view class="list">
-        <view v-for="item in selectedWrongQuestions" :key="item.id" class="card">
+        <view v-if="loading" class="list-loading">
+          <view class="loading-spinner"></view>
+          <text class="loading-text">正在加载题目...</text>
+        </view>
+
+        <template v-else>
+        <view v-for="item in paginatedQuestions" :key="item.id" class="card">
           <view class="card-main" @tap="openPractice(item.id)">
             <view class="card-top">
               <text class="question-type">{{ item.type === 'choice' ? '选择题' : '问答题' }}</text>
               <text v-if="isAllSelected" class="bank-name">{{ getBankName(item.bankId) }}</text>
             </view>
             <text class="title">{{ item.title }}</text>
-            <text class="meta">{{ item.tags.join(' / ') }}</text>
+            <view class="stats-row">
+              <view class="card-meta">
+                <text class="stat correct">答对：{{ item.correctCount }}</text>
+                <text class="stat wrong">答错：{{ item.wrongCount }}</text>
+              </view>
+            </view>
           </view>
           <view class="actions">
             <view class="btn retry" @tap="openPractice(item.id)">重练</view>
@@ -65,26 +78,39 @@
           </view>
         </view>
 
-        <view v-if="!selectedWrongCount" class="empty">
+        <view v-if="!filteredWrongQuestions.length" class="empty">
           <view class="empty-icon">
-            <text>✓</text>
+            <text>{{ searchKeyword ? '⌕' : '✓' }}</text>
           </view>
-          <text class="empty-title">{{ emptyTitle }}</text>
-          <text class="empty-sub">做错的题会自动收录到这里，之后可以按题库或全部复盘。</text>
+          <text class="empty-title">{{ searchKeyword ? '没有找到匹配的错题' : emptyTitle }}</text>
+          <text class="empty-sub">{{ searchKeyword ? '试试其他题目标题关键词。' : '做错的题会自动收录到这里，之后可以按题库或全部复盘。' }}</text>
         </view>
+
+        <view v-if="pageCount > 1" class="pagination">
+          <view class="page-btn" :class="{ disabled: currentPage <= 1 }" @tap="goToPage(currentPage - 1)">上一页</view>
+          <text class="page-indicator">{{ currentPage }} / {{ pageCount }}</text>
+          <view class="page-btn" :class="{ disabled: currentPage >= pageCount }" @tap="goToPage(currentPage + 1)">下一页</view>
+        </view>
+
+        </template>
       </view>
     </scroll-view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import PageHeader from '../../shiguangxu/components/PageHeader.vue'
 import { useInterviewStore } from '@/store/interview'
 
 const store = useInterviewStore()
 const selectedBankKey = ref('all')
+const loading = ref(false)
+const searchInput = ref('')
+const searchKeyword = ref('')
+const currentPage = ref(1)
+const pageSize = 10
 
 const isAllSelected = computed(() => selectedBankKey.value === 'all')
 const totalWrongCount = computed(() => store.allWrongCount)
@@ -94,6 +120,18 @@ const selectedWrongQuestions = computed(() => {
   return store.getWrongQuestionsByBank(selectedBankKey.value)
 })
 const selectedWrongCount = computed(() => selectedWrongQuestions.value.length)
+const filteredWrongQuestions = computed(() => {
+  const keyword = searchKeyword.value.trim().toLocaleLowerCase()
+  if (!keyword) return selectedWrongQuestions.value
+  return selectedWrongQuestions.value.filter((question) => {
+    return question.title.toLocaleLowerCase().includes(keyword)
+  })
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredWrongQuestions.value.length / pageSize)))
+const paginatedQuestions = computed(() => {
+  const start = (currentPage.value - 1) * pageSize
+  return filteredWrongQuestions.value.slice(start, start + pageSize)
+})
 const bankPickerOptions = computed(() => [
   { label: `全部题库（${totalWrongCount.value}）`, value: 'all' },
   ...store.banks.map((bank) => ({
@@ -109,23 +147,59 @@ const selectedBankColor = computed(() => (isAllSelected.value ? '#9a3412' : sele
 const selectedMark = computed(() => (isAllSelected.value ? '全' : selectedTitle.value.slice(0, 1)))
 const emptyTitle = computed(() => (isAllSelected.value ? '全部题库都没有错题' : '这个题库还没有错题'))
 
+watch(pageCount, (count) => {
+  if (currentPage.value > count) currentPage.value = count
+})
+
 onShow(() => {
   void initializeWrongBook()
 })
 
 async function initializeWrongBook() {
-  await store.init()
-  await store.prepareAllBankWrongData()
+  loading.value = true
+  try {
+    await store.init()
+    await store.prepareAllBankWrongData()
+  } finally {
+    loading.value = false
+  }
 }
 
 async function onBankPick(event: { detail: { value: number } }) {
   const option = bankPickerOptions.value[event.detail.value]
   if (!option) return
   selectedBankKey.value = option.value
-  if (option.value !== 'all') {
-    await store.setActiveBank(option.value)
-    await store.prepareAllBankWrongData()
+  currentPage.value = 1
+  loading.value = true
+  try {
+    if (option.value !== 'all') {
+      await store.setActiveBank(option.value)
+      await store.prepareAllBankWrongData()
+    }
+  } finally {
+    loading.value = false
   }
+}
+
+function onSearchInput(event: { detail: { value: string } }) {
+  searchInput.value = event.detail.value
+}
+
+function applySearch() {
+  searchKeyword.value = searchInput.value.trim()
+  searchInput.value = searchKeyword.value
+  currentPage.value = 1
+}
+
+function clearSearch() {
+  searchInput.value = ''
+  searchKeyword.value = ''
+  currentPage.value = 1
+}
+
+function goToPage(page: number) {
+  if (page < 1 || page > pageCount.value || page === currentPage.value) return
+  currentPage.value = page
 }
 
 function getBankName(bankId: string) {
@@ -239,6 +313,36 @@ function openPractice(questionId = '') {
   gap: 18rpx;
 }
 
+.stats-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10rpx;
+  min-height: 28rpx;
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10rpx;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.stat {
+  font-size: 20rpx;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stat.correct {
+  color: #16a34a;
+}
+
+.stat.wrong {
+  color: #ef4444;
+}
+
 .section-title,
 .list-title {
   display: block;
@@ -322,10 +426,11 @@ function openPractice(questionId = '') {
 }
 
 .dropdown-arrow {
-  color: #9a3412;
-  font-size: 34rpx;
-  line-height: 1;
-  font-weight: 800;
+  width: 38rpx;
+  height: 38rpx;
+  padding: 8rpx;
+  border-radius: 50%;
+  background: #fff7ed;
   flex-shrink: 0;
 }
 
@@ -350,11 +455,125 @@ function openPractice(questionId = '') {
   color: #ea580c;
 }
 
+.search-bar {
+  height: 76rpx;
+  margin-top: 20rpx;
+  padding: 0 20rpx;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  border: 1rpx solid rgba(148, 163, 184, 0.2);
+  border-radius: 22rpx;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8rpx 22rpx rgba(15, 23, 42, 0.04);
+}
+
+.search-icon {
+  color: #94a3b8;
+  font-size: 36rpx;
+  line-height: 1;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  color: #172554;
+  font-size: 24rpx;
+}
+
+.search-placeholder {
+  color: #94a3b8;
+}
+
+.search-submit {
+  flex-shrink: 0;
+  padding: 12rpx 18rpx;
+  border-radius: 16rpx;
+  background: #fff1e8;
+  color: #ea580c;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+
+.search-clear {
+  flex-shrink: 0;
+  padding: 8rpx 4rpx 8rpx 0;
+  color: #ea580c;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
 .list {
   margin-top: 14rpx;
   display: flex;
   flex-direction: column;
   gap: 14rpx;
+}
+
+.list-loading {
+  min-height: 180rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14rpx;
+  border-radius: 24rpx;
+  background: rgba(255, 255, 255, 0.88);
+  color: #64748b;
+}
+
+.loading-spinner {
+  width: 30rpx;
+  height: 30rpx;
+  border: 4rpx solid #fed7aa;
+  border-top-color: #ea580c;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.loading-text {
+  font-size: 23rpx;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24rpx;
+  padding: 12rpx 0 28rpx;
+}
+
+.page-btn {
+  min-width: 126rpx;
+  height: 62rpx;
+  padding: 0 18rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1rpx solid rgba(23, 37, 84, 0.12);
+  border-radius: 18rpx;
+  background: #fff;
+  color: #172554;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.page-btn.disabled {
+  border-color: rgba(148, 163, 184, 0.12);
+  background: #f1f5f9;
+  color: #a0aec0;
+}
+
+.page-indicator {
+  min-width: 76rpx;
+  color: #64748b;
+  font-size: 22rpx;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .card {
@@ -407,12 +626,16 @@ function openPractice(questionId = '') {
 
 .actions {
   display: flex;
+  justify-content: flex-end;
   gap: 10rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx solid rgba(148, 163, 184, 0.12);
 }
 
 .btn {
+  min-width: 96rpx;
   height: 58rpx;
-  padding: 0 16rpx;
+  padding: 0 18rpx;
   border-radius: 17rpx;
   display: flex;
   align-items: center;

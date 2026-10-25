@@ -1,10 +1,18 @@
 <template>
   <view class="page">
-    <PageHeader title="刷题" tone="soft" />
+    <PageHeader :title="directPractice ? '重练题目' : '刷题'" tone="soft" compact />
     <scroll-view class="scroll" scroll-y>
-      <block v-if="!started">
+      <view v-if="initializing" class="direct-loading">
+        <view class="loading-card">
+          <view class="loading-orbit">
+            <view class="loading-dot" />
+          </view>
+          <text class="direct-loading-title">{{ directPractice ? '正在打开题目' : '正在加载题库' }}</text>
+          <text class="direct-loading-text">{{ directPractice ? '准备你的重练内容' : '准备刷题范围' }}</text>
+        </view>
+      </view>
+      <block v-else-if="!started">
         <view class="setup-hero">
-          <text class="setup-kicker">Ready Check</text>
           <text class="setup-title">开始前先定范围</text>
           <text class="setup-sub">选择题库、练习范围和刷题模式，准备好后再进入答题。</text>
         </view>
@@ -12,15 +20,15 @@
         <view class="setup-card">
           <view class="section-head">
             <text class="section-title">选择题库</text>
-            <text class="section-hint">{{ store.banks.length }} 个可选</text>
+            <text class="section-hint">已选 {{ store.selectedBankIds.length }} 个</text>
           </view>
           <view class="bank-options">
             <view
               v-for="item in store.banks"
               :key="item.id"
               class="bank-option"
-              :class="{ active: item.id === store.activeBankId }"
-              @tap="switchBank(item.id)"
+              :class="{ active: store.selectedBankIds.includes(item.id) }"
+              @tap="toggleBank(item.id)"
             >
               <view class="bank-mark" :style="{ background: item.color }">
                 <text class="bank-mark-text">{{ item.name.slice(0, 1) }}</text>
@@ -46,9 +54,9 @@
               </view>
               <view class="scope-copy">
                 <text class="scope-title">全部题目</text>
-                <text class="scope-sub">从当前题库完整复习</text>
+                <text class="scope-sub">练习所选题库的全部题目</text>
               </view>
-              <text class="scope-count">{{ store.questions.length }} 题</text>
+              <text class="scope-count">{{ selectedQuestionCount }} 题</text>
             </view>
             <view class="scope-option" :class="{ active: scope === 'wrong' }" @tap="setScope('wrong')">
               <view class="scope-icon scope-icon--wrong">
@@ -56,9 +64,9 @@
               </view>
               <view class="scope-copy">
                 <text class="scope-title">错题本</text>
-              <text class="scope-sub">只练当前题库做错的题</text>
+              <text class="scope-sub">只练所选题库做错的题</text>
               </view>
-              <text class="scope-count">{{ store.wrongQuestions.length }} 题</text>
+              <text class="scope-count">{{ selectedWrongCount }} 题</text>
             </view>
             <view class="scope-option" :class="{ active: scope === 'allWrong' }" @tap="setScope('allWrong')">
               <view class="scope-icon scope-icon--wrong">
@@ -96,14 +104,14 @@
           </view>
         </view>
 
-        <view class="start-panel">
-          <view class="start-info">
-            <text class="start-title">{{ practiceTitle }}</text>
-            <text class="start-sub">{{ store.totalCount }} 道题 · {{ scopeText }} · {{ modeText }}</text>
-          </view>
-          <view class="start-btn" :class="{ disabled: !current }" @tap="startPractice">
-            <text class="start-btn-text">开始刷题</text>
-          </view>
+      </block>
+
+      <block v-else-if="completed">
+        <view class="completion-card">
+          <view class="completion-mark">✓</view>
+          <text class="completion-title">本轮练习完成</text>
+          <text class="completion-desc">本轮题目已完成，共 {{ sessionQuestionIds.length }} 道，不会自动重复。</text>
+          <view class="completion-btn" @tap="backToSetup">{{ directPractice ? '返回错题本' : '返回练习设置' }}</view>
         </view>
       </block>
 
@@ -111,19 +119,26 @@
         <view class="session-bar">
           <view class="session-copy">
             <text class="session-title">{{ practiceTitle }}</text>
-            <text class="session-sub">{{ scopeText }} · {{ modeText }} · 第 {{ store.currentQuestionIndex + 1 }} / {{ store.totalCount }} 题</text>
+            <text class="session-sub">{{ scopeText }} · {{ modeText }} · 第 {{ sessionCursor + 1 }} / {{ sessionQuestionIds.length }} 题</text>
           </view>
           <view class="change-btn" @tap="backToSetup">换题库</view>
         </view>
 
         <view class="card" v-if="current">
           <view class="question-top">
-            <text class="index">Question {{ store.currentQuestionIndex + 1 }}</text>
+            <text class="index">Question {{ sessionCursor + 1 }}</text>
             <text class="question-type">{{ current.type === 'choice' ? '选择题' : '问答题' }}</text>
           </view>
           <text class="title">{{ current.title }}</text>
-          <view class="tags" v-if="current.tags.length">
-            <text class="tag" v-for="tag in current.tags" :key="tag">{{ tag }}</text>
+          <view v-if="currentImages.length" class="question-images">
+            <image
+              v-for="(url, index) in currentImages"
+              :key="`${url}-${index}`"
+              class="question-image"
+              :src="url"
+              mode="widthFix"
+              @tap="previewQuestionImage(url)"
+            />
           </view>
 
           <view v-if="current.type === 'choice'" class="options">
@@ -152,10 +167,32 @@
           <view v-if="store.feedback" class="feedback" :class="{ wrong: store.isCorrect === false }">
             <text class="feedback-title">{{ store.isCorrect ? '答对了' : '答错了' }}</text>
             <text class="feedback-text">{{ store.feedback }}</text>
+            <text class="standard-answer">标准答案：{{ current.answerText }}</text>
+            <view
+              v-if="store.isCorrect === false"
+              class="manual-correct-btn"
+              @tap="markAnswerCorrect"
+            >我觉得答对了，改判为答对</view>
+            <view
+              v-else
+              class="manual-wrong-btn"
+              @tap="markAnswerWrong"
+            >我觉得答错了，改判为答错</view>
           </view>
         </view>
       </block>
     </scroll-view>
+
+    <view v-if="!initializing && !started" class="start-panel">
+      <view class="start-info">
+        <text class="start-title">{{ practiceTitle }}</text>
+        <text class="start-sub">{{ store.totalCount }} 道题 · {{ scopeText }} · {{ modeText }}</text>
+        <text v-if="scope !== 'allWrong' && selectedBanks.length" class="start-banks">{{ selectedBanks.map((bank) => bank.name).join('、') }}</text>
+      </view>
+      <view class="start-btn" :class="{ disabled: !current }" @tap="startPractice">
+        <text class="start-btn-text">开始刷题</text>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -167,23 +204,42 @@ import { useInterviewStore, type PracticeMode, type PracticeScope } from '@/stor
 
 const store = useInterviewStore()
 const started = ref(false)
+const initializing = ref(false)
+const completed = ref(false)
+const sessionQuestionIds = ref<string[]>([])
+const sessionCursor = ref(0)
 const selected = ref<number | null>(null)
 const answerText = ref('')
 const routeScope = ref<PracticeScope>('all')
 const routeQuestionId = ref('')
 const routeBankId = ref('')
+const directPractice = computed(() => Boolean(routeQuestionId.value))
 
 const current = computed(() => store.currentQuestion)
+const currentImages = computed(() => current.value?.imageUrls?.length ? current.value.imageUrls : current.value?.imageUrl ? [current.value.imageUrl] : [])
 const activeBank = computed(() => store.activeBank)
+const selectedBanks = computed(() => store.banks.filter((bank) => store.selectedBankIds.includes(bank.id)))
+const selectedQuestionCount = computed(() => selectedBanks.value.reduce((count, bank) => count + (store.questionBankMap[bank.id]?.length || 0), 0))
+const selectedWrongCount = computed(() => selectedBanks.value.reduce((count, bank) => count + store.getWrongCountByBank(bank.id), 0))
 const mode = computed(() => store.practiceMode)
 const scope = computed(() => store.practiceScope)
 const modeText = computed(() => (mode.value === 'ordered' ? '顺序刷题' : '随机刷题'))
 const scopeText = computed(() => {
+  if (directPractice.value) return '当前题目'
   if (scope.value === 'allWrong') return '全部错题'
   return scope.value === 'all' ? '全部题目' : '错题本'
 })
-const practiceTitle = computed(() => (scope.value === 'allWrong' ? '全部题库错题' : activeBank.value?.name || '请选择题库'))
+const practiceTitle = computed(() => {
+  if (directPractice.value) return '重练当前题目'
+  if (scope.value === 'allWrong') return '全部题库错题'
+  const names = selectedBanks.value.map((bank) => bank.name)
+  return names.length > 1 ? `${names[0]}等${names.length}个题库` : names[0] || activeBank.value?.name || '请选择题库'
+})
 const labels = ['A', 'B', 'C', 'D']
+
+function previewQuestionImage(url: string) {
+  uni.previewImage({ current: url, urls: currentImages.value })
+}
 
 onLoad((query = {}) => {
   routeScope.value = query.scope === 'allWrong' ? 'allWrong' : query.scope === 'wrong' ? 'wrong' : 'all'
@@ -193,7 +249,10 @@ onLoad((query = {}) => {
 
 onShow(() => {
   started.value = false
-  void initializePractice()
+  initializing.value = true
+  void initializePractice().finally(() => {
+    initializing.value = false
+  })
 })
 
 function setMode(value: PracticeMode) {
@@ -204,8 +263,13 @@ function setScope(value: PracticeScope) {
   store.setPracticeScope(value)
 }
 
-async function switchBank(bankId: string) {
-  await store.setActiveBank(bankId)
+function toggleBank(bankId: string) {
+  const selected = store.selectedBankIds.includes(bankId)
+  if (selected && store.selectedBankIds.length === 1) {
+    uni.showToast({ title: '至少保留一个题库', icon: 'none' })
+    return
+  }
+  store.togglePracticeBank(bankId)
   resetLocalAnswer()
 }
 
@@ -219,28 +283,47 @@ function startPractice() {
     uni.showToast({ title: scope.value === 'all' ? '当前题库没有题目' : '暂无可练错题', icon: 'none' })
     return
   }
-  if (store.selectedQuestionId) {
-    store.pickQuestion(store.selectedQuestionId)
-  }
+  sessionQuestionIds.value = [...store.orderedIds]
+  // 每次开始新一轮都从第 1 题显示；随机模式只改变题目顺序。
+  sessionCursor.value = 0
+  const firstQuestionId = sessionQuestionIds.value[sessionCursor.value]
+  if (firstQuestionId) store.pickQuestion(firstQuestionId)
   resetLocalAnswer()
+  completed.value = false
   started.value = true
 }
 
 async function initializePractice() {
   await store.init()
   await store.prepareAllBankWrongData()
-  if (routeBankId.value && routeBankId.value !== store.activeBankId) {
-    await store.setActiveBank(routeBankId.value)
-    await store.prepareAllBankWrongData()
+  const routeBank = routeBankId.value && store.banks.some((bank) => bank.id === routeBankId.value) ? routeBankId.value : ''
+  if (routeBank) {
+    await store.setActiveBank(routeBank)
+    store.setPracticeBankSelection([routeBank])
+  } else if (store.banks[0]) {
+    // 每次进入刷题设置，默认选第一个题库。
+    store.setPracticeBankSelection([store.banks[0].id])
   }
   store.setPracticeScope(routeScope.value)
-  if (routeQuestionId.value && scope.value === 'wrong') {
+  if (routeQuestionId.value && store.questionMap[routeQuestionId.value]) {
+    // 单题重练不走错题集合，避免答对后题目从集合移除导致答题卡消失。
+    store.setPracticeScope('all')
+    sessionQuestionIds.value = [routeQuestionId.value]
+    sessionCursor.value = 0
     store.pickQuestion(routeQuestionId.value)
+    resetLocalAnswer()
+    completed.value = false
+    started.value = true
   }
 }
 
 function backToSetup() {
+  if (directPractice.value) {
+    uni.navigateBack({ delta: 1 })
+    return
+  }
   resetLocalAnswer()
+  completed.value = false
   started.value = false
 }
 
@@ -249,13 +332,29 @@ function selectOption(index: number) {
 }
 
 function prevQuestion() {
-  store.prevQuestion()
+  if (sessionCursor.value <= 0) return
+  sessionCursor.value -= 1
+  store.pickQuestion(sessionQuestionIds.value[sessionCursor.value])
   resetLocalAnswer()
 }
 
 function nextQuestion() {
-  store.nextQuestion()
+  if (sessionCursor.value >= sessionQuestionIds.value.length - 1) {
+    completed.value = true
+    resetLocalAnswer()
+    return
+  }
+  sessionCursor.value += 1
+  store.pickQuestion(sessionQuestionIds.value[sessionCursor.value])
   resetLocalAnswer()
+}
+
+function markAnswerCorrect() {
+  store.markCurrentAnswerCorrect()
+}
+
+function markAnswerWrong() {
+  store.markCurrentAnswerWrong()
 }
 
 function submit() {
@@ -283,8 +382,71 @@ function submit() {
 
 .scroll {
   height: calc(100vh - 88rpx);
-  padding: 0 28rpx 40rpx;
+  padding: 0 28rpx calc(180rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
+}
+
+.direct-loading {
+  height: calc(100vh - 88rpx);
+  min-height: 560rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.loading-card {
+  width: 450rpx;
+  min-height: 270rpx;
+  padding: 38rpx 30rpx 34rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1rpx solid rgba(255, 255, 255, 0.82);
+  border-radius: 32rpx;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: 0 24rpx 60rpx rgba(23, 37, 84, 0.12), inset 0 1rpx 0 rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16rpx);
+}
+
+.loading-orbit {
+  width: 82rpx;
+  height: 82rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 6rpx solid rgba(37, 99, 235, 0.14);
+  border-top-color: #2563eb;
+  border-right-color: #14b8a6;
+  border-radius: 50%;
+  animation: loading-spin 1s linear infinite;
+}
+
+.loading-dot {
+  width: 18rpx;
+  height: 18rpx;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 0 8rpx rgba(245, 158, 11, 0.12);
+}
+
+.direct-loading-title {
+  margin-top: 26rpx;
+  color: #172554;
+  font-size: 30rpx;
+  line-height: 1.2;
+  font-weight: 800;
+}
+
+.direct-loading-text {
+  margin-top: 12rpx;
+  color: #64748b;
+  font-size: 23rpx;
+}
+
+@keyframes loading-spin {
+  to { transform: rotate(360deg); }
 }
 
 .setup-hero {
@@ -521,12 +683,15 @@ function submit() {
 }
 
 .start-panel {
-  position: sticky;
-  bottom: 0;
+  position: fixed;
+  left: 28rpx;
+  right: 28rpx;
+  bottom: calc(20rpx + env(safe-area-inset-bottom));
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 18rpx;
-  margin-top: 22rpx;
+  margin: 0;
   padding: 18rpx;
   border-radius: 28rpx;
   background: rgba(255, 255, 255, 0.94);
@@ -550,6 +715,14 @@ function submit() {
   display: block;
   margin-top: 7rpx;
   font-size: 22rpx;
+  color: #64748b;
+}
+
+.start-banks {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  line-height: 1.4;
   color: #64748b;
 }
 
@@ -660,20 +833,17 @@ function submit() {
   color: #172554;
 }
 
-.tags {
+.question-images {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8rpx;
-  margin-top: 16rpx;
+  flex-direction: column;
+  gap: 14rpx;
+  margin-top: 20rpx;
 }
 
-.tag {
-  padding: 7rpx 12rpx;
-  border-radius: 999rpx;
-  background: #eef4ff;
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #49658f;
+.question-image {
+  width: 100%;
+  border-radius: 16rpx;
+  background: #f1f5f9;
 }
 
 .options {
@@ -792,6 +962,97 @@ function submit() {
 
 .feedback.wrong .feedback-title {
   color: #ea580c;
+}
+
+.standard-answer {
+  display: block;
+  margin-top: 10rpx;
+  color: #172554;
+  font-size: 23rpx;
+  font-weight: 700;
+}
+
+.manual-wrong-btn {
+  min-height: 64rpx;
+  margin-top: 16rpx;
+  padding: 0 18rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1rpx solid rgba(220, 38, 38, .2);
+  border-radius: 16rpx;
+  background: #fff;
+  color: #dc2626;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.manual-correct-btn {
+  min-height: 64rpx;
+  margin-top: 16rpx;
+  padding: 0 18rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1rpx solid rgba(15, 118, 110, .2);
+  border-radius: 16rpx;
+  background: #fff;
+  color: #0f766e;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.completion-card {
+  margin-top: 26rpx;
+  padding: 48rpx 30rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border: 1rpx solid rgba(148, 163, 184, .16);
+  border-radius: 30rpx;
+  background: #fff;
+  box-shadow: 0 14rpx 34rpx rgba(15, 23, 42, .07);
+}
+
+.completion-mark {
+  width: 92rpx;
+  height: 92rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #e7f6ef;
+  color: #0f766e;
+  font-size: 48rpx;
+  font-weight: 800;
+}
+
+.completion-title {
+  margin-top: 22rpx;
+  color: #172554;
+  font-size: 32rpx;
+  font-weight: 800;
+}
+
+.completion-desc {
+  margin-top: 10rpx;
+  color: #64748b;
+  font-size: 23rpx;
+  text-align: center;
+}
+
+.completion-btn {
+  min-height: 72rpx;
+  margin-top: 28rpx;
+  padding: 0 26rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18rpx;
+  background: #172554;
+  color: #fff;
+  font-size: 23rpx;
+  font-weight: 700;
 }
 
 .feedback-text {

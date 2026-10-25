@@ -1,10 +1,10 @@
 <template>
   <view class="page">
-    <PageHeader title="题库" tone="soft" />
-    <scroll-view class="scroll" scroll-y>
+    <PageHeader title="题库" tone="soft" compact />
+    <view class="fixed-intro">
       <view class="toolbar">
         <view class="search-box">
-          <text class="search-mark">搜</text>
+          <view class="search-mark"><view class="search-icon" /></view>
           <input v-model="keyword" class="search-input" placeholder="搜索题库名称或说明" placeholder-class="ph" />
         </view>
         <view class="btn btn--primary" @tap="openBankForm">
@@ -15,7 +15,6 @@
 
       <view class="overview">
         <view class="overview-main">
-          <text class="overview-kicker">Interview Library</text>
           <text class="overview-title">题库资料库</text>
           <text class="overview-sub">按技术方向整理题目，点进题库即可维护题目内容。</text>
         </view>
@@ -25,11 +24,14 @@
         </view>
       </view>
 
-      <view class="section-head">
-        <text class="section-title">全部题库</text>
-        <text class="section-count">{{ filteredBanks.length }} 个</text>
-      </view>
+    </view>
 
+    <view class="section-head">
+      <text class="section-title">全部题库</text>
+      <text class="section-count">{{ filteredBanks.length }} 个</text>
+    </view>
+
+    <scroll-view class="scroll" scroll-y>
       <view class="bank-list">
         <view
           v-for="bank in filteredBanks"
@@ -46,7 +48,6 @@
               <text class="bank-desc">{{ bank.description }}</text>
               <view class="bank-meta-row">
                 <text class="bank-meta">共 {{ bank.questionCount }} 题</text>
-                <text class="bank-id">{{ bank.id }}</text>
               </view>
             </view>
           </view>
@@ -95,7 +96,7 @@ function openBank(id: string) {
 }
 
 function openBankForm() {
-  uni.navigateTo({ url: '/subpackage/toolbox/interview/question-form/index' })
+  uni.navigateTo({ url: '/subpackage/toolbox/interview/bank-form/index' })
 }
 
 function removeBank(id: string) {
@@ -112,14 +113,24 @@ function removeBank(id: string) {
 
 <style scoped lang="scss">
 .page {
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   background:
     radial-gradient(circle at 12% 10%, rgba(245, 158, 11, 0.18) 0, rgba(245, 158, 11, 0) 170rpx),
     linear-gradient(180deg, #f4f1ff 0%, #f8fafc 38%, #fff8ed 100%);
 }
 
+.fixed-intro {
+  flex-shrink: 0;
+  padding: 0 28rpx;
+}
+
 .scroll {
-  height: calc(100vh - 88rpx);
+  flex: 1;
+  height: 0;
+  min-height: 0;
   padding: 0 28rpx 40rpx;
   box-sizing: border-box;
 }
@@ -150,13 +161,32 @@ function removeBank(id: string) {
   height: 42rpx;
   border-radius: 50%;
   background: #eff6ff;
-  color: #2563eb;
-  font-size: 20rpx;
-  font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.search-icon {
+  width: 16rpx;
+  height: 16rpx;
+  border: 3rpx solid #2563eb;
+  border-radius: 50%;
+  position: relative;
+  box-sizing: border-box;
+}
+
+.search-icon::after {
+  content: '';
+  width: 8rpx;
+  height: 3rpx;
+  position: absolute;
+  right: -6rpx;
+  bottom: -3rpx;
+  border-radius: 999rpx;
+  background: #2563eb;
+  transform: rotate(45deg);
+  transform-origin: left center;
 }
 
 .search-input {
@@ -213,16 +243,9 @@ function removeBank(id: string) {
   min-width: 0;
 }
 
-.overview-kicker {
-  display: block;
-  font-size: 20rpx;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.62);
-}
 
 .overview-title {
   display: block;
-  margin-top: 8rpx;
   font-size: 38rpx;
   line-height: 1.15;
   color: #fff;
@@ -262,6 +285,9 @@ function removeBank(id: string) {
 }
 
 .section-head {
+  flex-shrink: 0;
+  padding: 0 28rpx;
+  box-sizing: border-box;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -351,8 +377,7 @@ function removeBank(id: string) {
   margin-top: 12rpx;
 }
 
-.bank-meta,
-.bank-id {
+.bank-meta {
   padding: 5rpx 12rpx;
   border-radius: 999rpx;
   font-size: 20rpx;
@@ -364,12 +389,6 @@ function removeBank(id: string) {
   color: #0f766e;
   background: rgba(15, 118, 110, 0.09);
 }
-
-.bank-id {
-  color: #64748b;
-  background: #f1f5f9;
-}
-
 .bank-actions {
   display: flex;
   align-items: center;

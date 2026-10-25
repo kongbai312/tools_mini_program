@@ -217,6 +217,13 @@
                         "navigationStyle": "custom",
                         "backgroundColor": "#F7F4EC"
                     }
+                },
+                {
+                    "path": "interview/bank-form/index",
+                    "style": {
+                        "navigationStyle": "custom",
+                        "backgroundColor": "#F7F4EC"
+                    }
                 }
             ]
         },
