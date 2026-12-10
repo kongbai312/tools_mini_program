@@ -1,24 +1,18 @@
-import { WECHAT_CLOUD_ENV_ID } from '@/config/cloud'
+import { ensureLogin } from '@/services/apiClient'
 
-let initialized = false
+// 兼容垫片：原云开发初始化入口已迁移到自建后端。
+// 保留这些导出名以免历史引用报错；实际登录走 apiClient.ensureLogin。
 
-// 获取微信云开发实例。H5 等非微信环境返回 null，调用方需要降级或提示。
 export function getWechatCloud() {
-  if (typeof wx === 'undefined' || !wx.cloud) return null
-
-  // wx.cloud.init 只允许做一次，这里用模块级状态防止重复初始化。
-  if (!initialized) {
-    wx.cloud.init({
-      env: WECHAT_CLOUD_ENV_ID,
-      traceUser: true,
-    })
-    initialized = true
-  }
-
-  return wx.cloud
+  // 云开发已不再使用；返回 null 让任何遗留调用走降级逻辑。
+  return null
 }
 
-// 获取云数据库实例；目前主要用于房间实时 watch。
 export function getWechatCloudDatabase() {
-  return getWechatCloud()?.database() ?? null
+  return null
+}
+
+// 应用启动时调用：提前发起微信登录，避免首次进入业务页面时等待。
+export function initCloudServices() {
+  void ensureLogin()
 }

@@ -51,7 +51,8 @@ function loadRecentTools(): Tool[] {
     const raw = uni.getStorageSync(RECENT_STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Tool[]
-      if (Array.isArray(parsed)) return parsed
+      // 过滤已移除工具的本地缓存，避免「最近使用」残留失效入口。
+      if (Array.isArray(parsed)) return parsed.filter((tool) => tool.id !== 'wzry_ncjsq')
     }
   } catch {
     /* ignore */

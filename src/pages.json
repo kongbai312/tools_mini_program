@@ -135,27 +135,6 @@
                     }
                 },
                 {
-                    "path": "wzry-farm/index",
-                    "style": {
-                        "navigationStyle": "custom",
-                        "backgroundColor": "#ECFDF5"
-                    }
-                },
-                {
-                    "path": "wzry-farm/calc/index",
-                    "style": {
-                        "navigationStyle": "custom",
-                        "backgroundColor": "#ECFDF5"
-                    }
-                },
-                {
-                    "path": "wzry-farm/wiki/index",
-                    "style": {
-                        "navigationStyle": "custom",
-                        "backgroundColor": "#F6F7FB"
-                    }
-                },
-                {
                     "path": "scoreboard/index",
                     "style": {
                         "navigationStyle": "custom",

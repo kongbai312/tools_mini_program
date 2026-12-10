@@ -20,14 +20,26 @@ interface WechatCloudDatabase {
   collection(name: string): WechatCloudCollection
 }
 
-interface WechatCloudApi {
-  init(options: { env: string; traceUser?: boolean }): void
-  database(): WechatCloudDatabase
+interface WechatLoginResult {
+  code?: string
+}
+
+interface WechatSocketTask {
+  send(options: { data: string }): void
+  close(options?: { code?: number; reason?: string }): void
+  onOpen(cb: () => void): void
+  onMessage(cb: (evt: { data?: string }) => void): void
+  onError(cb: (evt: unknown) => void): void
+  onClose(cb: (evt: unknown) => void): void
 }
 
 declare const wx:
   | {
-      cloud?: WechatCloudApi
+      login(options: {
+        success: (res: WechatLoginResult) => void
+        fail: (err: unknown) => void
+      }): void
+      connectSocket(options: { url: string }): WechatSocketTask
     }
   | undefined
 

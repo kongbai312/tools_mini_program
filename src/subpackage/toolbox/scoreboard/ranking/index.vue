@@ -1,129 +1,125 @@
 <template>
-  <view class="ranking-page">
-    <scroll-view class="ranking-scroll" scroll-y>
-      <view class="summary-panel" :style="{ paddingTop: summaryTopPadding }">
-        <view class="summary-nav" :style="{ paddingRight: summaryNavRightGap }">
-          <view class="summary-back" @tap="goBack">
-            <text class="summary-back-icon">‹</text>
-          </view>
-        </view>
-        <view class="summary-main">
-          <text class="summary-title">跨房间总榜</text>
-          <text class="summary-sub">同名玩家自动合并，汇总总分、胜负局和胜率</text>
-        </view>
-      </view>
+  <view class="sb-page">
+    <PageHeader :title="leaderboard.length ? '排行榜' : '跨房间总榜'" tone="paper" compact />
 
-      <view class="type-switch">
-        <view
-          v-for="item in types"
-          :key="item.value"
-          class="type-segment"
-          :class="{ 'type-segment--active': selectedType === item.value }"
-          @tap="switchType(item.value)"
-        >
-          <text class="type-segment-name">{{ item.name }}</text>
-          <text class="type-segment-count">{{ roomCountFor(item.value) }} 个房间</text>
-        </view>
-      </view>
-
-      <view class="panel">
-        <view class="panel-header">
-          <view class="panel-heading">
-            <text class="panel-title">选择{{ selectedTypeName }}房间</text>
-            <text class="panel-tip">至少选择 2 个，最多 20 个</text>
-          </view>
-          <view class="panel-actions">
-            <view class="selected-pill">
-              <text class="selected-pill-label">已选</text>
-              <text class="selected-pill-count">{{ selectedCount }}</text>
-            </view>
-            <text v-if="filteredRooms.length" class="select-all" @tap="toggleSelectAll">
-              {{ allFilteredSelected ? '清空' : '全选' }}
-            </text>
-          </view>
-        </view>
-
-        <view v-if="store.myRoomsLoading" class="empty">
-          <text class="empty-text">加载中...</text>
-        </view>
-        <view v-else-if="!filteredRooms.length" class="empty">
-          <text class="empty-text">暂无{{ selectedTypeName }}房间</text>
-        </view>
-        <view v-else>
+    <scroll-view class="sb-scroll" scroll-y>
+      <!-- 生成总榜后的排行榜 -->
+      <view v-if="leaderboard.length" class="result-view">
+        <view class="segment-switch">
           <view
-            v-for="room in filteredRooms"
-            :key="room.roomNo"
-            class="room-row"
-            :class="{ 'room-row--selected': isRoomSelected(room.roomNo) }"
-            @tap="toggleRoom(room.roomNo)"
+            v-for="item in types"
+            :key="item.value"
+            class="segment"
+            :class="{ 'segment--active': selectedType === item.value }"
+            @tap="switchType(item.value)"
           >
-            <view class="check-mark">
-              <text v-if="isRoomSelected(room.roomNo)" class="check-mark-text">✓</text>
+            <text class="segment-text">{{ item.name }}榜</text>
+          </view>
+        </view>
+
+        <view class="board-card">
+          <view class="board-head">
+            <text class="board-col board-col--rank">排名</text>
+            <text class="board-col board-col--player">玩家</text>
+            <text class="board-col board-col--score">总分</text>
+            <text class="board-col board-col--win">胜负局</text>
+            <text class="board-col board-col--rate">胜率</text>
+          </view>
+          <view
+            v-for="(item, index) in leaderboard"
+            :key="item.name"
+            class="board-row"
+          >
+            <view class="board-rank" :class="rankClass(index)">
+              <text>{{ index + 1 }}</text>
             </view>
-            <view class="room-main">
-              <text class="room-title">{{ room.title }}</text>
-              <text class="room-meta">{{ room.roomNo }} · {{ roleText(room.role) }} · {{ room.playersCount }} 人 · {{ room.recordsCount }} 局</text>
+            <text class="board-player">{{ item.name }}</text>
+            <text class="board-score">{{ item.score }}</text>
+            <text class="board-win" :class="{ 'board-win--zero': item.wins === item.losses }">{{ winLossText(item) }}</text>
+            <text class="board-rate">{{ item.winRate }}%</text>
+          </view>
+        </view>
+
+        <view class="board-empty">
+          <image class="board-empty-icon" :src="ICONS.trophyEmpty" mode="aspectFit" />
+          <text class="board-empty-text">暂无更多数据</text>
+        </view>
+      </view>
+
+      <!-- 跨房间总榜：选择房间 -->
+      <view v-else class="build-view">
+        <view class="segment-switch">
+          <view
+            v-for="item in types"
+            :key="item.value"
+            class="segment"
+            :class="{ 'segment--active': selectedType === item.value }"
+            @tap="switchType(item.value)"
+          >
+            <text class="segment-text">{{ item.name }}</text>
+            <text class="segment-sub">{{ roomCountFor(item.value) }} 个房间</text>
+          </view>
+        </view>
+
+        <view class="panel">
+          <view class="panel-header">
+            <view class="panel-heading">
+              <text class="panel-title">选择{{ selectedTypeName }}房间</text>
+              <text class="panel-tip">至少选择 2 个，最多 20 个</text>
             </view>
-            <text class="room-time">{{ formatDate(room.updatedAt) }}</text>
+            <view class="panel-actions">
+              <view class="selected-pill">
+                <text class="selected-pill-label">已选</text>
+                <text class="selected-pill-count">{{ selectedCount }}</text>
+              </view>
+              <text v-if="filteredRooms.length" class="select-all" @tap="toggleSelectAll">
+                {{ allFilteredSelected ? '清空' : '全选' }}
+              </text>
+            </view>
           </view>
+
+          <view v-if="store.myRoomsLoading" class="panel-empty">
+            <text class="panel-empty-text">加载中...</text>
+          </view>
+          <view v-else-if="!filteredRooms.length" class="panel-empty">
+            <text class="panel-empty-text">暂无{{ selectedTypeName }}房间</text>
+          </view>
+          <view v-else>
+            <view
+              v-for="room in filteredRooms"
+              :key="room.roomNo"
+              class="room-row"
+              @tap="toggleRoom(room.roomNo)"
+            >
+              <view class="check-box" :class="{ 'check-box--on': isRoomSelected(room.roomNo) }">
+                <view v-if="isRoomSelected(room.roomNo)" class="check-mark" />
+              </view>
+              <view class="room-main">
+                <view class="room-title-line">
+                  <text class="room-title">{{ room.title }}</text>
+                  <text class="room-tag">{{ roleText(room.role) }}</text>
+                </view>
+                <text class="room-meta">房间号：{{ room.roomNo }} · {{ room.playersCount }} 人 · 已结算 {{ room.recordsCount }} 局</text>
+              </view>
+              <view class="chevron-right" />
+            </view>
+          </view>
+
+          <button class="primary-btn" :disabled="!canBuild || building" @tap="buildRanking">
+            {{ building ? '生成中' : '生成总榜' }}
+          </button>
         </view>
 
-        <button
-          class="build-btn"
-          :class="{ 'build-btn--disabled': !canBuild }"
-          :disabled="!canBuild || building"
-          @tap="buildRanking"
-        >
-          {{ building ? '生成中' : '生成总榜' }}
-        </button>
-      </view>
-
-      <view v-if="leaderboard.length" class="podium">
-        <view
-          v-for="(item, index) in topThree"
-          :key="item.name"
-          class="podium-item"
-          :class="`podium-item--${index + 1}`"
-        >
-          <image class="podium-icon" :src="rankIconSrc(index)" mode="aspectFit" />
-          <text class="podium-name">{{ item.name }}</text>
-          <text class="podium-score">{{ item.score }}</text>
-          <text class="podium-meta">胜率 {{ item.winRate }}%</text>
-        </view>
-      </view>
-
-      <view v-if="leaderboard.length" class="panel result-panel">
-        <view class="panel-header">
-          <view>
-            <text class="panel-title">排行榜</text>
-            <text class="panel-tip">按总分、胜率、胜场排序</text>
-          </view>
-          <text class="panel-count">{{ leaderboard.length }} 人</text>
+        <view class="panel hint-panel">
+          <text class="hint-title">排行榜待生成</text>
+          <image class="hint-icon" :src="ICONS.docClock" mode="aspectFit" />
+          <text class="hint-text">选择 2 个以上房间后查看总榜</text>
         </view>
 
-        <view
-          v-for="(item, index) in leaderboard"
-          :key="item.name"
-          class="leader-row"
-        >
-          <view class="rank-cell" :class="{ 'rank-cell--plain': index >= 3 }">
-            <image v-if="index < 3" class="rank-icon" :src="rankIconSrc(index)" mode="aspectFit" />
-            <text v-else class="rank-number">{{ index + 1 }}</text>
-          </view>
-          <view class="leader-main">
-            <text class="leader-name">{{ item.name }}</text>
-            <text class="leader-meta">胜 {{ item.wins }} 负 {{ item.losses }} · 胜率 {{ item.winRate }}% · {{ item.roomCount }} 房</text>
-          </view>
-          <text class="leader-score" :class="{ 'leader-score--minus': item.score < 0 }">{{ item.score }}</text>
-        </view>
-      </view>
-      <view v-else class="result-hint">
-        <text class="result-hint-title">排行榜待生成</text>
-        <text class="result-hint-text">选择 2 个以上房间后查看总榜</text>
+        <text v-if="store.errorMessage" class="error-text">{{ store.errorMessage }}</text>
       </view>
 
-      <text v-if="store.errorMessage" class="error-text">{{ store.errorMessage }}</text>
-      <view style="height: 56rpx;" />
+      <view class="scroll-tail" />
     </scroll-view>
   </view>
 </template>
@@ -131,15 +127,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import PageHeader from '../../shiguangxu/components/PageHeader.vue'
 import { useScoreboardStore, type ScoreRole, type ScoreboardType } from '@/store/scoreboard'
-import { useNavBarLayout } from '@/composables/useNavBarLayout'
 import {
   buildScoreboardLeaderboard,
   type ScoreboardLeaderboardItem,
 } from '@/utils/scoreboardCore'
 
 const store = useScoreboardStore()
-const { layout, safeRightGap } = useNavBarLayout()
+const ICONS = {
+  trophyEmpty: '/subpackage/toolbox/static/imgs/scoreboard/sb-trophy-empty.svg',
+  docClock: '/subpackage/toolbox/static/imgs/scoreboard/sb-doc-clock.svg',
+}
 const selectedType = ref<ScoreboardType>('mahjong')
 const selectedRoomNos = ref<string[]>([])
 const leaderboard = ref<ScoreboardLeaderboardItem[]>([])
@@ -154,36 +153,26 @@ onShow(() => {
   void loadMyRooms()
 })
 
-const selectedTypeName = computed(() => selectedType.value === 'mahjong' ? '麻将' : '通用')
-const summaryTopPadding = computed(() => `${layout.value.statusBarHeight + uni.upx2px(12)}px`)
-const summaryNavRightGap = computed(() => `${safeRightGap(18)}px`)
-
-const filteredRooms = computed(() => {
-  return store.myRooms.filter((room) => room.type === selectedType.value)
-})
-
-const selectedCount = computed(() => selectedRoomNos.value.length)
-const canBuild = computed(() => selectedCount.value >= 2)
-const topThree = computed(() => leaderboard.value.slice(0, 3))
-
-const allFilteredSelected = computed(() => {
-  return Boolean(filteredRooms.value.length) && filteredRooms.value.every((room) => selectedRoomNos.value.includes(room.roomNo))
-})
-
-function roomCountFor(type: ScoreboardType) {
-  return store.myRooms.filter((room) => room.type === type).length
-}
-
-function goBack() {
-  uni.navigateBack()
-}
-
 async function loadMyRooms() {
   try {
     await store.loadMyRooms()
   } catch (error) {
     showToast(error instanceof Error ? error.message : '加载房间列表失败')
   }
+}
+
+const selectedTypeName = computed(() => selectedType.value === 'mahjong' ? '麻将' : '通用')
+const filteredRooms = computed(() => {
+  return store.myRooms.filter((room) => room.type === selectedType.value)
+})
+const selectedCount = computed(() => selectedRoomNos.value.length)
+const canBuild = computed(() => selectedCount.value >= 2)
+const allFilteredSelected = computed(() => {
+  return Boolean(filteredRooms.value.length) && filteredRooms.value.every((room) => selectedRoomNos.value.includes(room.roomNo))
+})
+
+function roomCountFor(type: ScoreboardType) {
+  return store.myRooms.filter((room) => room.type === type).length
 }
 
 function switchType(type: ScoreboardType) {
@@ -231,8 +220,16 @@ async function buildRanking() {
   }
 }
 
-function rankIconSrc(index: number) {
-  return `/subpackage/toolbox/static/imgs/score-rank-top${index + 1}.svg`
+function rankClass(index: number) {
+  if (index === 0) return 'board-rank--gold'
+  if (index === 1) return 'board-rank--silver'
+  if (index === 2) return 'board-rank--bronze'
+  return 'board-rank--plain'
+}
+
+function winLossText(item: ScoreboardLeaderboardItem) {
+  const diff = item.wins - item.losses
+  return diff > 0 ? `+${diff}` : `${diff}`
 }
 
 function roleText(role: ScoreRole) {
@@ -241,474 +238,436 @@ function roleText(role: ScoreRole) {
   return '已参与'
 }
 
-function formatDate(timestamp: number) {
-  if (!timestamp) return ''
-  const date = new Date(timestamp)
-  const month = `${date.getMonth() + 1}`.padStart(2, '0')
-  const day = `${date.getDate()}`.padStart(2, '0')
-  const hours = `${date.getHours()}`.padStart(2, '0')
-  const minutes = `${date.getMinutes()}`.padStart(2, '0')
-  const seconds = `${date.getSeconds()}`.padStart(2, '0')
-  return `${month}-${day} ${hours}:${minutes}:${seconds}`
-}
-
 function showToast(message: string) {
   uni.showToast({ title: message, icon: 'none', duration: 1400 })
 }
 </script>
 
 <style lang="scss" scoped>
-.ranking-page {
-  min-height: 100vh;
-  background: linear-gradient(180deg, #f4f7fb 0%, #f8fafc 44%, #f6f7fb 100%);
-}
+$green: #1b5e3b;
+$ink: #1f2937;
+$muted: #667280;
+$page: #f8f7f2;
+$line: #ecefe8;
+$orange: #ff6b30;
 
-.ranking-scroll {
+.sb-page {
   height: 100vh;
-  padding: 0 18rpx env(safe-area-inset-bottom);
-  box-sizing: border-box;
-}
-
-.summary-panel {
-  margin: 0 0 12rpx;
-  padding: 0 0 0;
-  box-sizing: border-box;
-}
-
-.summary-nav {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20rpx;
-  margin-bottom: 14rpx;
+  flex-direction: column;
+  background: $page;
+}
+
+.sb-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 8rpx 24rpx 0;
   box-sizing: border-box;
 }
 
-.summary-back {
-  width: 56rpx;
-  height: 56rpx;
-  border-radius: 50%;
+.segment-switch {
+  padding: 8rpx;
+  border-radius: 999rpx;
+  background: #f0f1ec;
   display: flex;
+}
+
+.segment {
+  flex: 1;
+  min-width: 0;
+  height: 108rpx;
+  border-radius: 999rpx;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #fff;
-  border: 1rpx solid rgba(25, 50, 77, 0.08);
-  box-shadow: 0 8rpx 20rpx rgba(25, 50, 77, 0.1);
-  flex-shrink: 0;
 }
 
-.summary-back-icon {
-  color: #19324d;
-  font-size: 40rpx;
-  line-height: 1;
-  margin-top: -4rpx;
+.segment--active {
+  background: $green;
+  box-shadow: 0 4rpx 12rpx rgba(27, 94, 59, 0.16);
 }
 
-.summary-main {
-  min-width: 0;
-  padding: 22rpx 24rpx;
-  border-radius: 26rpx;
-  background: linear-gradient(135deg, #ffffff 0%, #f8fbff 64%, #ecfdf5 100%);
-  border: 1rpx solid rgba(25, 50, 77, 0.08);
-  box-shadow: 0 12rpx 34rpx rgba(28, 55, 90, 0.09);
+.segment-text {
+  font-size: 30rpx;
+  line-height: 1.2;
+  font-weight: 700;
+  color: $muted;
 }
 
-.summary-title {
-  display: block;
-  font-size: 36rpx;
-  color: #111827;
-  font-weight: 900;
-  line-height: 1.15;
+.segment-sub {
+  margin-top: 6rpx;
+  font-size: 20rpx;
+  line-height: 1.2;
+  color: #9aa59d;
 }
 
-.summary-sub {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 24rpx;
-  line-height: 1.45;
-  color: #667085;
+.segment--active .segment-text,
+.segment--active .segment-sub {
+  color: #fff;
 }
 
-.type-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12rpx;
-  margin-bottom: 12rpx;
-}
-
-.type-segment {
-  padding: 20rpx 22rpx;
-  border-radius: 24rpx;
-  background: rgba(255, 255, 255, 0.92);
-  border: 2rpx solid transparent;
-  box-shadow: 0 8rpx 24rpx rgba(28, 55, 90, 0.07);
-}
-
-.type-segment--active {
-  border-color: #19324d;
-  background: #fff;
-}
-
-.type-segment-name {
-  display: block;
-  font-size: 28rpx;
-  color: #111827;
-  font-weight: 900;
-}
-
-.type-segment-count {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  color: #667085;
-}
-
-.panel,
-.podium {
-  border-radius: 28rpx;
-  background: #fff;
-  box-shadow: 0 10rpx 30rpx rgba(28, 55, 90, 0.08);
+.segment--active .segment-sub {
+  opacity: 0.82;
 }
 
 .panel {
-  padding: 22rpx 22rpx;
-  margin-bottom: 14rpx;
-}
-
-.result-hint {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18rpx;
-  padding: 22rpx 24rpx;
+  margin-top: 24rpx;
+  padding: 26rpx 24rpx 24rpx;
   border-radius: 24rpx;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1rpx solid rgba(25, 50, 77, 0.06);
-}
-
-.result-hint-title {
-  flex-shrink: 0;
-  font-size: 26rpx;
-  color: #111827;
-  font-weight: 900;
-}
-
-.result-hint-text {
-  min-width: 0;
-  font-size: 22rpx;
-  color: #8b95a1;
-  text-align: right;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(31, 41, 55, 0.04);
 }
 
 .panel-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16rpx;
-  margin-bottom: 18rpx;
 }
 
 .panel-heading {
-  min-width: 0;
-  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
 .panel-title {
-  display: block;
   font-size: 30rpx;
-  color: #111827;
-  font-weight: 900;
+  line-height: 1.3;
+  font-weight: 700;
+  color: $ink;
 }
 
-.panel-tip,
-.panel-count {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 22rpx;
-  color: #8b95a1;
-}
-
-.panel-count,
-.select-all {
-  flex-shrink: 0;
-  margin-top: 0;
-  height: 52rpx;
-  padding: 0 18rpx;
-  border-radius: 999rpx;
-  background: #f7fbf8;
-  border: 1rpx solid rgba(31, 157, 103, 0.16);
-  color: #168257;
-  font-size: 23rpx;
-  font-weight: 800;
-  line-height: 52rpx;
+.panel-tip {
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  line-height: 1.3;
+  color: $muted;
 }
 
 .panel-actions {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  padding: 6rpx;
-  border-radius: 999rpx;
-  background: #f2f6fb;
-  border: 1rpx solid rgba(25, 50, 77, 0.06);
-  box-sizing: border-box;
+  gap: 18rpx;
+  padding-top: 4rpx;
 }
 
 .selected-pill {
-  height: 52rpx;
-  padding: 0 10rpx 0 18rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid rgba(25, 50, 77, 0.08);
-  box-shadow: 0 6rpx 14rpx rgba(28, 55, 90, 0.06);
   display: flex;
   align-items: center;
-  gap: 8rpx;
-  box-sizing: border-box;
-  white-space: nowrap;
+  gap: 6rpx;
 }
 
-.selected-pill-label {
-  color: #667085;
-  font-size: 22rpx;
-  font-weight: 800;
-}
-
+.selected-pill-label,
 .selected-pill-count {
-  min-width: 34rpx;
-  height: 34rpx;
-  padding: 0 8rpx;
-  border-radius: 999rpx;
-  background: #19324d;
-  color: #fff;
   font-size: 22rpx;
-  font-weight: 900;
-  line-height: 34rpx;
-  text-align: center;
-  box-sizing: border-box;
+  font-weight: 700;
+  color: $green;
 }
 
-.empty {
-  padding: 38rpx 20rpx;
+.select-all {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $green;
+}
+
+.panel-empty {
+  padding: 48rpx 0;
   text-align: center;
 }
 
-.empty-text {
-  color: #8b95a1;
+.panel-empty-text {
   font-size: 24rpx;
+  color: $muted;
 }
 
-.room-row,
-.leader-row {
+.room-row {
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid #f0f2ed;
   display: flex;
   align-items: center;
-  min-height: 86rpx;
-  border-bottom: 1rpx solid #eef2f6;
+  gap: 18rpx;
 }
 
-.room-row:last-child,
-.leader-row:last-child {
-  border-bottom: 0;
+.check-box {
+  width: 36rpx;
+  height: 36rpx;
+  flex-shrink: 0;
+  border-radius: 10rpx;
+  background: #fff;
+  border: 2rpx solid #cfd8d0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.room-row--selected .check-mark {
-  background: #1f9d67;
-  border-color: #1f9d67;
+.check-box--on {
+  background: $green;
+  border-color: $green;
 }
 
 .check-mark {
-  width: 42rpx;
-  height: 42rpx;
-  border-radius: 14rpx;
-  border: 2rpx solid #d8dee8;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  margin-right: 18rpx;
-  box-sizing: border-box;
+  width: 16rpx;
+  height: 9rpx;
+  border-left: 3rpx solid #fff;
+  border-bottom: 3rpx solid #fff;
+  transform: rotate(-45deg) translate(1rpx, -2rpx);
 }
 
-.check-mark-text {
-  color: #fff;
-  font-size: 24rpx;
-  font-weight: 900;
-}
-
-.room-main,
-.leader-main {
+.room-main {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.room-title,
-.leader-name {
-  display: block;
+.room-title-line {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.room-title {
   font-size: 28rpx;
-  color: #111827;
-  font-weight: 900;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  font-weight: 700;
+  color: $ink;
 }
 
-.room-meta,
-.leader-meta {
-  display: block;
+.room-tag {
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: #eaf5e6;
+  font-size: 19rpx;
+  line-height: 1.3;
+  color: $green;
+}
+
+.room-meta {
   margin-top: 8rpx;
-  font-size: 22rpx;
-  line-height: 1.35;
-  color: #667085;
+  font-size: 21rpx;
+  line-height: 1.3;
+  color: $muted;
 }
 
-.room-time {
+.chevron-right {
+  width: 13rpx;
+  height: 13rpx;
   flex-shrink: 0;
-  margin-left: 14rpx;
-  font-size: 20rpx;
-  color: #98a2b3;
-  white-space: nowrap;
+  border-top: 3rpx solid #b3bdb5;
+  border-right: 3rpx solid #b3bdb5;
+  transform: rotate(45deg);
 }
 
-.build-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 78rpx;
-  margin: 18rpx 0 0;
+.primary-btn {
+  position: relative;
+  width: 100%;
+  height: 92rpx;
+  margin: 26rpx 0 0;
   padding: 0;
-  border-radius: 24rpx;
-  background: #19324d;
+  border-radius: 999rpx;
+  background: $green;
   color: #fff;
-  border: 0;
   font-size: 28rpx;
-  font-weight: 900;
-  line-height: 1;
-}
-
-.build-btn::after {
-  border: 0;
-}
-
-.build-btn--disabled {
-  background: #d8dee8;
-  color: #8b95a1;
-}
-
-.podium {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 10rpx;
-  padding: 18rpx 14rpx;
-  margin-bottom: 0;
-  background: linear-gradient(135deg, #fffaf0 0%, #ffffff 66%, #eff6ff 100%);
-}
-
-.podium-item {
-  min-width: 0;
-  flex: 1;
-  padding: 14rpx 10rpx;
-  border-radius: 20rpx;
+  font-weight: 700;
+  line-height: 92rpx;
   text-align: center;
-  background: rgba(255, 255, 255, 0.74);
 }
 
-.podium-item--1 {
-  order: 2;
-  flex: 1.12;
-  padding-top: 20rpx;
-  padding-bottom: 18rpx;
-  box-shadow: 0 10rpx 24rpx rgba(242, 153, 74, 0.16);
+.primary-btn::after {
+  border: none;
 }
 
-.podium-item--2 {
-  order: 1;
+.primary-btn[disabled] {
+  opacity: 0.55;
 }
 
-.podium-item--3 {
-  order: 3;
-}
-
-.podium-icon {
-  width: 54rpx;
-  height: 54rpx;
-}
-
-.podium-name {
-  display: block;
-  margin-top: 4rpx;
-  font-size: 24rpx;
-  color: #111827;
-  font-weight: 900;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.podium-score {
-  display: block;
-  margin-top: 2rpx;
-  font-size: 28rpx;
-  color: #19324d;
-  font-weight: 900;
-}
-
-.podium-meta {
-  display: block;
-  margin-top: 2rpx;
-  font-size: 20rpx;
-  color: #667085;
-}
-
-.rank-cell {
-  width: 72rpx;
-  height: 72rpx;
-  flex-shrink: 0;
-  margin-right: 12rpx;
+.hint-panel {
+  padding: 26rpx 24rpx 36rpx;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
 }
 
-.rank-cell--plain {
-  border-radius: 50%;
-  background: transparent;
+.hint-title {
+  align-self: flex-start;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: $ink;
 }
 
-.rank-icon {
-  width: 66rpx;
-  height: 66rpx;
+.hint-icon {
+  width: 160rpx;
+  height: 160rpx;
+  margin: 16rpx 0 12rpx;
 }
 
-.rank-number {
-  width: 48rpx;
-  height: 48rpx;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #eef2f6;
-  color: #667085;
+.hint-text {
   font-size: 24rpx;
-  font-weight: 900;
-}
-
-.leader-score {
-  margin-left: 18rpx;
-  color: #15803d;
-  font-size: 38rpx;
-  font-weight: 900;
-}
-
-.leader-score--minus {
-  color: #dc2626;
+  color: $muted;
 }
 
 .error-text {
   display: block;
-  margin: 4rpx 8rpx 0;
-  color: #dc2626;
+  margin-top: 20rpx;
+  font-size: 22rpx;
+  color: $orange;
+}
+
+/* 生成结果：排行榜 */
+.result-view,
+.build-view {
+  padding-top: 8rpx;
+}
+
+.board-card {
+  margin-top: 24rpx;
+  border-radius: 24rpx;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(31, 41, 55, 0.04);
+}
+
+.board-head {
+  height: 76rpx;
+  padding: 0 20rpx;
+  background: #f7f7f3;
+  display: flex;
+  align-items: center;
+}
+
+.board-col {
+  font-size: 21rpx;
+  font-weight: 700;
+  color: $muted;
+}
+
+.board-col--rank {
+  width: 88rpx;
+}
+
+.board-col--player {
+  flex: 1;
+  min-width: 0;
+}
+
+.board-col--score {
+  width: 88rpx;
+  text-align: center;
+}
+
+.board-col--win {
+  width: 108rpx;
+  text-align: center;
+}
+
+.board-col--rate {
+  width: 96rpx;
+  text-align: right;
+}
+
+.board-row {
+  height: 92rpx;
+  margin: 0 20rpx;
+  border-bottom: 1rpx solid #f0f2ed;
+  display: flex;
+  align-items: center;
+}
+
+.board-row:last-child {
+  border-bottom: none;
+}
+
+.board-rank {
+  width: 44rpx;
+  height: 44rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-size: 24rpx;
+  font-weight: 700;
+  color: #fff;
+}
+
+.board-rank--gold {
+  background: #f5ad33;
+}
+
+.board-rank--silver {
+  background: #b9bec2;
+}
+
+.board-rank--bronze {
+  background: #cd8b5a;
+}
+
+.board-rank--plain {
+  background: transparent;
+  color: $muted;
+}
+
+.board-player {
+  flex: 1;
+  min-width: 0;
+  margin-left: 16rpx;
+  font-size: 27rpx;
+  font-weight: 700;
+  color: $ink;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-score {
+  width: 88rpx;
+  text-align: center;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: $ink;
+}
+
+.board-win {
+  width: 108rpx;
+  text-align: center;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $orange;
+}
+
+.board-win--zero {
+  color: $muted;
+}
+
+.board-rate {
+  width: 96rpx;
+  text-align: right;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: $ink;
+}
+
+.board-empty {
+  padding: 56rpx 0 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.board-empty-icon {
+  width: 200rpx;
+  height: 200rpx;
+}
+
+.board-empty-text {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #9aa59d;
+}
+
+.scroll-tail {
+  height: 48rpx;
 }
 </style>

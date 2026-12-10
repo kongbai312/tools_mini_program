@@ -21,13 +21,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useSlots } from 'vue'
 import { useNavBarLayout } from '@/composables/useNavBarLayout'
 
 const props = withDefaults(
   defineProps<{
     title: string
-    tone?: 'default' | 'soft'
+    tone?: 'default' | 'soft' | 'paper'
     compact?: boolean
   }>(),
   { tone: 'default', compact: false },
@@ -38,13 +38,18 @@ const emit = defineEmits<{
 }>()
 
 const { layout } = useNavBarLayout()
+const slots = useSlots()
+
+const hasRightSlot = computed(() => Boolean(slots.right))
 
 const padLeft = computed(() => uni.upx2px(24))
 /**
- * 标题栏在状态栏+胶囊行之下，与胶囊无水平重叠，用常规右边距即可贴右。
- * safeRightGap 仅适用于与胶囊同一行的区域（如 Tab 页大标题行）。
+ * 非 compact：标题栏在状态栏+胶囊行之下，与胶囊无水平重叠，用常规右边距即可贴右。
+ * compact：标题栏与胶囊同一行，右侧内容必须让到胶囊左边，否则会被原生胶囊覆盖。
  */
-const padRight = computed(() => uni.upx2px(16))
+const padRight = computed(() =>
+  props.compact && hasRightSlot.value ? layout.value.capsuleRightGap + uni.upx2px(8) : uni.upx2px(16),
+)
 
 const onBack = () => {
   emit('back')
@@ -116,6 +121,32 @@ const onBack = () => {
   line-height: 1;
   color: #5b21b6;
   margin-top: -4rpx;
+}
+
+/* 计分器设计体系：米白底、白圆返回键、深墨色标题 */
+.sgx-header--paper {
+  background: #f8f7f2;
+
+  .back-btn {
+    width: 60rpx;
+    height: 60rpx;
+    background: #fff;
+    border: 1rpx solid #e8ede4;
+    box-shadow: 0 2rpx 8rpx rgba(31, 41, 55, 0.05);
+  }
+
+  .back-icon {
+    font-size: 40rpx;
+    color: #1f2937;
+    margin-top: -6rpx;
+  }
+
+  .header-title {
+    font-size: 32rpx;
+    font-weight: 700;
+    color: #1f2937;
+    letter-spacing: 0;
+  }
 }
 
 .sgx-header--soft {

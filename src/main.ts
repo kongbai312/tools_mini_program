@@ -2,12 +2,12 @@ import { createSSRApp } from "vue";
 import App from "./App.vue";
 import uviewPlus from "uview-plus";
 import { createPinia } from "pinia";
-import { getWechatCloud } from "@/services/wechatCloud";
+import { initCloudServices } from "@/services/wechatCloud";
 
-// UniApp 应用入口：集中初始化云开发、Pinia 和 uview-plus。
+// UniApp 应用入口：集中初始化后端登录、Pinia 和 uview-plus。
 export function createApp() {
-  // 提前初始化微信云开发，避免进入云功能页面时重复 init。
-  getWechatCloud();
+  // 提前发起微信登录换取 token，避免首次进入业务页面时等待。
+  initCloudServices();
   const app = createSSRApp(App);
   app.use(createPinia());
   app.use(uviewPlus);

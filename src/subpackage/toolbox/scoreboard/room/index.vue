@@ -1,51 +1,73 @@
 <template>
-  <view class="room-page">
-    <PageHeader title="计分房间" tone="soft">
-      <template #right>
-        <view class="role-pill">
+  <view class="sb-page">
+    <PageHeader title="计分房间" tone="paper" compact />
+
+    <scroll-view class="sb-scroll" scroll-y>
+      <view v-if="room" class="room-hero">
+        <view class="role-pill role-pill--hero">
           <text class="role-pill-text">{{ roleText }}</text>
         </view>
-      </template>
-    </PageHeader>
-
-    <scroll-view class="room-scroll" scroll-y>
-      <view v-if="room" class="room-head">
-        <view class="room-head-main">
-          <text class="room-title">{{ room.title }}</text>
-          <text class="room-sub">{{ room.type === 'mahjong' ? '麻将模式' : '通用模式' }}</text>
+        <view class="room-number-block">
+          <view class="room-number-line">
+            <text class="room-number">{{ room.roomNo }}</text>
+            <view class="copy-wrap" @tap.stop="copyRoomNo">
+              <image class="copy-icon" :src="ICONS.copy" mode="aspectFit" />
+            </view>
+          </view>
+          <text class="room-sub">{{ room.players.length }} 人 · 已结算 {{ room.records.length }} 局</text>
         </view>
-        <view class="room-code-panel" @tap.stop="copyRoomNo">
-          <text class="room-code-label">房间号</text>
-          <text class="room-code-number">{{ room.roomNo }}</text>
-          <text class="copy-chip">复制</text>
+        <image class="hero-tile" :src="ICONS.mahjong" mode="aspectFit" />
+        <view class="room-mode">
+          <view class="mode-line">
+            <text class="mode-text">房间模式</text>
+            <view class="chevron-right" />
+          </view>
+          <view class="mode-line">
+            <text class="mode-text">{{ room.type === 'mahjong' ? '麻将模式' : '通用模式' }}</text>
+            <view class="chevron-right" />
+          </view>
         </view>
       </view>
 
-      <view v-if="room" class="score-card">
+      <view class="segment-switch">
+        <view
+          v-for="item in scoreTabs"
+          :key="item.value"
+          class="segment"
+          :class="{ 'segment--active': scoreMode === item.value }"
+          @tap="scoreMode = item.value"
+        >
+          <text class="segment-text">{{ item.label }}</text>
+        </view>
+      </view>
+
+      <view v-if="room" class="panel rank-panel">
         <view
           v-for="(player, index) in sortedPlayers"
           :key="player.id"
-          class="player-row"
+          class="rank-row"
         >
-          <view class="rank" :style="{ background: player.color }">
-            <text class="rank-text">{{ index + 1 }}</text>
+          <view class="rank-badge" :class="rankBadgeClass(index)">
+            <text>{{ index + 1 }}</text>
           </view>
-          <view class="player-main" @tap="editPlayerName(player)">
-            <text class="player-name">{{ player.name }}</text>
-            <text class="player-hint">{{ playerHint(player) }}</text>
+          <image class="avatar" :src="ICONS.avatar" mode="aspectFit" />
+          <view class="rank-main" @tap="editPlayerName(player)">
+            <view class="rank-name-line">
+              <text class="rank-name">{{ player.name }}</text>
+              <text v-if="isOwnerPlayer(player)" class="owner-tag">房主</text>
+            </view>
           </view>
-          <text class="score" :class="{ 'score--plus': player.score > 0, 'score--minus': player.score < 0 }">
-            {{ player.score }}
-          </text>
+          <text class="rank-score" :class="{ 'rank-score--minus': player.score < 0 }">{{ scoreText(player.score) }}</text>
+          <image class="more-icon" :src="ICONS.more" mode="aspectFit" @tap.stop="editPlayerName(player)" />
         </view>
       </view>
 
-      <view v-if="room && store.canEditScore" class="panel">
-        <view class="panel-header">
-          <text class="panel-title">{{ room.type === 'mahjong' ? '本局结算' : '快速记分' }}</text>
-          <text class="panel-tip">{{ room.type === 'mahjong' ? `合计 ${changeTotal}` : '输入正负分数' }}</text>
-        </view>
-        <view class="fast-settle">
+      <view v-if="room && store.canEditScore" class="panel score-panel">
+        <view v-if="scoreMode === 'fast'" class="fast-block">
+          <view class="panel-header">
+            <text class="panel-title">快速结算</text>
+            <text class="panel-tip">按赢家 / 输家规则一键记分</text>
+          </view>
           <view class="fast-rule-row">
             <view class="fast-field">
               <text class="fast-label">赢家</text>
@@ -54,7 +76,7 @@
                 class="fast-input"
                 type="number"
                 placeholder="6"
-                placeholder-class="input-placeholder"
+                placeholder-class="field-placeholder"
                 @input="normalizeFastRuleInput('winner', $event)"
               />
             </view>
@@ -65,11 +87,11 @@
                 class="fast-input"
                 type="number"
                 placeholder="2"
-                placeholder-class="input-placeholder"
+                placeholder-class="field-placeholder"
                 @input="normalizeFastRuleInput('loser', $event)"
               />
             </view>
-            <button class="fast-submit-btn" :disabled="fastSubmitting" @tap="submitFastSettlement">
+            <button class="small-dark-btn" :disabled="fastSubmitting" @tap="submitFastSettlement">
               {{ fastSubmitting ? '结算中' : '快速结算' }}
             </button>
           </view>
@@ -86,103 +108,113 @@
           </view>
           <text class="fast-summary">本局赢家：{{ selectedRoundWinnerName }}；快速结算按 +{{ fastWinnerScore || 0 }} / -{{ fastLoserScore || 0 }}，合计 {{ fastSettlementTotal }}</text>
         </view>
-        <view class="change-list">
+
+        <view v-else class="settle-block">
+          <view class="panel-header">
+            <text class="panel-title">{{ room.type === 'mahjong' ? '本局结算' : '快速记分' }}</text>
+            <text class="panel-tip">合计 {{ changeTotal }}</text>
+          </view>
           <view v-for="player in room.players" :key="player.id" class="change-row">
-            <text class="change-name" @tap="editPlayerName(player)">{{ player.name }}</text>
+            <text class="player-pill" @tap="editPlayerName(player)">{{ player.name }}</text>
             <view
-              class="sign-toggle"
-              :class="{ 'sign-toggle--minus': signFor(player.id) === 'minus' }"
-              @tap="toggleSign(player.id)"
+              class="step-btn"
+              :class="{ 'step-btn--active': signFor(player.id) === 'minus' }"
+              @tap="setSign(player.id, 'minus')"
             >
-              <text class="sign-toggle-text">{{ signFor(player.id) === 'minus' ? '-' : '+' }}</text>
+              <text>−</text>
             </view>
             <input
               v-model="draftChanges[player.id]"
               class="change-input"
               type="number"
               placeholder="0"
-              placeholder-class="input-placeholder"
+              placeholder-class="field-placeholder"
               @input="normalizeDraftScoreInput(player.id, $event)"
             />
+            <view
+              class="step-btn"
+              :class="{ 'step-btn--active': signFor(player.id) === 'plus' }"
+              @tap="setSign(player.id, 'plus')"
+            >
+              <text>+</text>
+            </view>
           </view>
+          <view class="tip-row">
+            <image class="tip-icon" :src="ICONS.info" mode="aspectFit" />
+            <text class="tip-text">可手动调整单个玩家的分数</text>
+          </view>
+          <input
+            v-model="note"
+            class="note-input"
+            maxlength="30"
+            placeholder="备注，可不填"
+            placeholder-class="field-placeholder"
+          />
         </view>
-        <input
-          v-model="note"
-          class="note-input"
-          maxlength="30"
-          placeholder="备注，可不填"
-          placeholder-class="input-placeholder"
-        />
-        <button class="submit-btn" @tap="submitScore">提交记分</button>
+
+        <button v-if="scoreMode === 'settle'" class="primary-btn" @tap="submitScore">
+          <text class="primary-check">✓</text>
+          <text class="primary-btn-text">提交记分</text>
+        </button>
       </view>
 
-      <view v-if="room && (store.isOwner || store.canChangeSeat)" class="panel">
+      <view v-if="room && (store.isOwner || store.canChangeSeat)" class="panel member-panel">
         <view class="panel-header">
           <text class="panel-title">房间成员</text>
-          <text class="panel-tip">授权 / 占位</text>
+          <text class="panel-tip">共 {{ visibleMembers.length }} / {{ room.players.length }} 人</text>
         </view>
-        <view v-for="member in visibleMembers" :key="member.memberKey" class="member-row">
-          <view class="member-main">
+        <view class="member-grid">
+          <view
+            v-for="member in visibleMembers"
+            :key="member.memberKey"
+            class="member-item"
+            @tap="onMemberTap(member)"
+          >
+            <view class="member-avatar-wrap">
+              <image class="member-avatar" :src="ICONS.avatar" mode="aspectFit" />
+              <text v-if="member.role === 'owner'" class="member-owner-tag">房主</text>
+            </view>
             <text class="member-name">{{ member.name }}</text>
-            <text class="member-role">{{ memberRoleText(member) }}</text>
           </view>
-          <view class="member-actions">
-            <picker
-              v-if="canShowSeatPicker(member)"
-              class="seat-picker"
-              mode="selector"
-              :range="seatPickerLabels(member)"
-              :value="seatPickerIndex(member)"
-              @change="bindMemberSeat(member, $event)"
-            >
-              <view class="mini-btn mini-btn--seat">
-                {{ boundPlayerFor(member.memberKey) ? '换座' : '占位' }}
-              </view>
-            </picker>
-            <button
-              v-if="store.isOwner"
-              class="mini-btn mini-btn--ghost"
-              @tap="openMemberManage(member)"
-            >
-              管理
-            </button>
+          <view v-if="store.isOwner" class="member-item" @tap="promptAddPlayer">
+            <view class="member-avatar-wrap">
+              <view class="member-avatar--empty">+</view>
+            </view>
+            <text class="member-name">添加玩家</text>
           </view>
         </view>
-        <view v-if="store.isOwner" class="add-player">
-          <input
-            v-model="newPlayerName"
-            class="add-player-input"
-            maxlength="12"
-            placeholder="添加玩家"
-            placeholder-class="input-placeholder"
-          />
-          <button class="small-btn small-btn--dark" @tap="addPlayer">添加</button>
+        <view class="member-actions">
+          <picker
+            v-if="primaryMember && canShowSeatPicker(primaryMember)"
+            class="member-action-picker"
+            mode="selector"
+            :range="seatPickerLabels(primaryMember)"
+            :value="seatPickerIndex(primaryMember)"
+            @change="bindMemberSeat(primaryMember, $event)"
+          >
+            <view class="ghost-btn ghost-btn--green">
+              {{ boundPlayerFor(primaryMember.memberKey) ? '换座' : '占位' }}
+            </view>
+          </picker>
+          <button v-if="primaryMember && store.isOwner" class="ghost-btn" @tap="openMemberManage(primaryMember)">管理</button>
+          <button v-if="store.isOwner" class="ghost-btn" @tap="promptAddPlayer">添加玩家</button>
         </view>
       </view>
 
-      <view v-if="room" class="panel">
+      <view v-if="room" class="panel record-panel">
         <view class="panel-header">
           <text class="panel-title">操作记录</text>
-          <text class="panel-tip">最近 {{ room.records.length }} 条</text>
+          <text class="panel-tip">共 {{ room.records.length }} 条</text>
         </view>
-        <view v-if="!room.records.length" class="empty">
-          <text class="empty-text">还没有记分记录</text>
+        <view v-if="!room.records.length" class="record-empty">
+          <text class="record-empty-text">还没有记分记录</text>
         </view>
         <view v-for="record in room.records" :key="record.id" class="record-row">
           <view class="record-main">
             <text class="record-title">{{ recordTitle(record) }}</text>
-            <view class="record-meta">
-              <text class="record-sub">{{ record.actorName }} · {{ formatTime(record.createdAt) }}</text>
-              <text v-if="record.undoneAt" class="record-undone">已由 {{ record.undoneByName || '成员' }} 撤销</text>
-            </view>
+            <text class="record-time">{{ formatTime(record.createdAt) }}</text>
           </view>
-          <button
-            v-if="canUndo(record)"
-            class="undo-btn"
-            @tap="undoRecord(record)"
-          >
-            撤销
-          </button>
+          <text v-if="canUndo(record)" class="undo-btn" @tap="undoRecord(record)">撤销</text>
         </view>
       </view>
 
@@ -190,7 +222,7 @@
         <text class="error-text">{{ store.errorMessage }}</text>
       </view>
 
-      <view style="height: 56rpx;" />
+      <view class="scroll-tail" />
     </scroll-view>
   </view>
 </template>
@@ -216,6 +248,13 @@ import {
 } from '@/utils/scoreboardCore'
 
 const store = useScoreboardStore()
+const ICONS = {
+  copy: '/subpackage/toolbox/static/imgs/scoreboard/sb-copy.svg',
+  mahjong: '/subpackage/toolbox/static/imgs/scoreboard/sb-mahjong.svg',
+  info: '/subpackage/toolbox/static/imgs/scoreboard/sb-info.svg',
+  avatar: '/subpackage/toolbox/static/imgs/scoreboard/sb-avatar.svg',
+  more: '/subpackage/toolbox/static/imgs/scoreboard/sb-more.svg',
+}
 const FAST_SETTLE_RULE_STORAGE_KEY = 'scoreboard_fast_settle_rule'
 // 每个玩家本局输入的纯数字分数，正负号由 draftSigns 单独控制。
 const draftChanges = reactive<Record<string, string>>({})
@@ -227,9 +266,20 @@ const fastWinnerScore = ref('6')
 const fastLoserScore = ref('2')
 const roundWinnerId = ref('')
 const fastSubmitting = ref(false)
+const scoreMode = ref<'settle' | 'fast'>('settle')
+const scoreTabs = [
+  { value: 'settle' as const, label: '本局结算' },
+  { value: 'fast' as const, label: '快速结算' },
+]
 
 // 当前房间由 store 统一管理，房间页只做展示和交互。
 const room = computed(() => store.room)
+
+const primaryMember = computed(() => {
+  return room.value?.members.find((member) => member.memberKey === store.currentMember?.memberKey)
+    ?? visibleMembers.value[0]
+    ?? null
+})
 
 const selectedRoundWinnerId = computed(() => {
   const players = room.value?.players ?? []
@@ -303,8 +353,27 @@ function signFor(playerId: string): ScoreSign {
   return draftSigns[playerId] ?? 'plus'
 }
 
+function setSign(playerId: string, sign: ScoreSign) {
+  draftSigns[playerId] = sign
+}
+
 function toggleSign(playerId: string) {
   draftSigns[playerId] = signFor(playerId) === 'plus' ? 'minus' : 'plus'
+}
+
+function rankBadgeClass(index: number) {
+  if (index === 0) return 'rank-badge--gold'
+  if (index === 1) return 'rank-badge--silver'
+  if (index === 2) return 'rank-badge--bronze'
+  return 'rank-badge--plain'
+}
+
+function isOwnerPlayer(player: ScorePlayer) {
+  return Boolean(player.memberKey && player.memberKey === room.value?.ownerMemberKey)
+}
+
+function scoreText(score: number) {
+  return score > 0 ? `+${score}` : `${score}`
 }
 
 function normalizeDraftScoreInput(playerId: string, event: Event) {
@@ -392,6 +461,10 @@ function seatPickerIndex(member: ScoreMember) {
 function canShowSeatPicker(member: ScoreMember) {
   const hasSeatOption = availableSeatOptions(member).length > 0
   return hasSeatOption && (store.isOwner || (store.canChangeSeat && store.currentMember?.memberKey === member.memberKey))
+}
+
+function onMemberTap(member: ScoreMember) {
+  if (store.isOwner) openMemberManage(member)
 }
 
 // 根据输入框和正负号生成提交给云函数的 changes。
@@ -577,6 +650,21 @@ async function removeMember(member: ScoreMember) {
   }
 }
 
+function promptAddPlayer() {
+  if (!store.isOwner) return
+  ;(uni.showModal as any)({
+    title: '添加玩家',
+    editable: true,
+    placeholderText: '请输入玩家昵称',
+    confirmText: '添加',
+    success: (res: { confirm: boolean; content?: string }) => {
+      if (!res.confirm) return
+      newPlayerName.value = res.content || ''
+      void addPlayer()
+    },
+  })
+}
+
 async function addPlayer() {
   try {
     await store.addPlayer(newPlayerName.value)
@@ -603,536 +691,695 @@ function recordTitle(record: ScoreRecord) {
   if (record.type === 'undo') return record.note || '撤销记分'
   const names = new Map(room.value?.players.map((player) => [player.id, player.name]) ?? [])
   const winnerName = record.winnerPlayerName || names.get(record.winnerPlayerId || '') || ''
-  const scoreText = record.changes
+  const scoreLabel = record.changes
     .map((item) => `${names.get(item.playerId) || '玩家'} ${item.delta > 0 ? '+' : ''}${item.delta}`)
     .join('，')
-  return winnerName ? `${winnerName} 胜 · ${scoreText}` : scoreText
+  return winnerName ? `${winnerName} 胜 · ${scoreLabel}` : scoreLabel
 }
 
 function formatTime(timestamp: number) {
   const date = new Date(timestamp)
-  const hh = `${date.getHours()}`.padStart(2, '0')
-  const mm = `${date.getMinutes()}`.padStart(2, '0')
-  return `${hh}:${mm}`
+  const year = date.getFullYear()
+  const month = `${date.getMonth() + 1}`.padStart(2, '0')
+  const day = `${date.getDate()}`.padStart(2, '0')
+  const hours = `${date.getHours()}`.padStart(2, '0')
+  const minutes = `${date.getMinutes()}`.padStart(2, '0')
+  return `${year}/${month}/${day} ${hours}:${minutes}`
 }
 </script>
 
 <style lang="scss" scoped>
-.room-page {
-  min-height: 100vh;
-  background: #f4f7fb;
-}
+$green: #1b5e3b;
+$green-soft: #eaf5e6;
+$ink: #1f2937;
+$muted: #667280;
+$page: #f8f7f2;
+$line: #ecefe8;
+$orange: #ff6b30;
 
-.room-scroll {
-  height: calc(100vh - 88rpx);
-  padding: 0 24rpx 32rpx;
-  box-sizing: border-box;
-}
-
-.room-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18rpx;
-  margin: 8rpx 0 22rpx;
-  padding: 26rpx 30rpx;
-  border-radius: 28rpx;
-  background: linear-gradient(135deg, #173756 0%, #122b44 100%);
-  box-shadow: 0 14rpx 36rpx rgba(25, 50, 77, 0.16);
-}
-
-.room-head-main {
-  flex: 1;
-  min-width: 0;
-  padding-top: 2rpx;
-}
-
-.room-title {
-  display: block;
-  font-size: 40rpx;
-  line-height: 1.12;
-  color: #fff;
-  font-weight: 900;
-}
-
-.room-sub {
-  display: block;
-  margin-top: 12rpx;
-  font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.7);
-  font-weight: 700;
-}
-
-.room-code-panel {
+.sb-page {
+  height: 100vh;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  flex-shrink: 0;
-  min-width: 210rpx;
-  padding: 0;
-  box-sizing: border-box;
-  text-align: right;
+  background: $page;
 }
 
-.room-code-label {
-  display: block;
-  font-size: 21rpx;
-  color: rgba(255, 255, 255, 0.56);
-  font-weight: 800;
-}
-
-.room-code-number {
-  display: block;
-  margin-top: 8rpx;
-  color: #fff;
-  font-size: 46rpx;
-  line-height: 1;
-  font-weight: 900;
-  letter-spacing: 1rpx;
-}
-
-.copy-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 12rpx;
-  min-width: 84rpx;
-  height: 38rpx;
-  padding: 0 14rpx;
-  border-radius: 999rpx;
-  color: #19324d;
-  background: #d9f8e8;
-  font-size: 21rpx;
-  font-weight: 800;
+.sb-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 8rpx 24rpx 0;
   box-sizing: border-box;
 }
 
 .role-pill {
-  padding: 8rpx 14rpx;
+  padding: 8rpx 16rpx;
   border-radius: 999rpx;
-  background: #e6f7f1;
+  background: #eaf5e6;
+}
+
+.role-pill--hero {
+  padding: 2rpx 24rpx;
+  border-radius: 0 24rpx 0 12rpx;
+  background: #6dbb8a;
 }
 
 .role-pill-text {
-  font-size: 22rpx;
-  color: #1f9d67;
-  font-weight: 800;
+  font-size: 21rpx;
+  line-height: 1.2;
+  font-weight: 700;
+  color: $green;
 }
 
-.score-card,
-.panel {
-  border-radius: 26rpx;
-  background: #fff;
-  box-shadow: 0 8rpx 26rpx rgba(28, 55, 90, 0.08);
-}
-
-.score-card {
-  padding: 10rpx 24rpx;
-  margin-bottom: 22rpx;
-}
-
-.player-row,
-.member-row,
-.record-row,
-.change-row {
-  display: flex;
-  align-items: center;
-  min-height: 92rpx;
-  border-bottom: 1rpx solid #eef2f6;
-}
-
-.player-row:last-child,
-.member-row:last-child,
-.record-row:last-child,
-.change-row:last-child {
-  border-bottom: 0;
-}
-
-.rank {
-  width: 54rpx;
-  height: 54rpx;
-  border-radius: 18rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 18rpx;
-}
-
-.rank-text {
-  font-size: 24rpx;
+.role-pill--hero .role-pill-text {
   color: #fff;
-  font-weight: 800;
 }
 
-.player-main,
-.member-main,
-.record-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.member-actions {
-  width: 300rpx;
-  margin-left: 12rpx;
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 8rpx;
-  flex-shrink: 0;
-}
-
-.seat-picker {
-  display: block;
-  flex-shrink: 0;
-}
-
-.player-name,
-.member-name,
-.record-title,
-.panel-title {
-  display: block;
-  font-size: 28rpx;
-  color: #111827;
-  font-weight: 800;
-}
-
-.player-hint,
-.member-role,
-.panel-tip,
-.record-sub {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 22rpx;
-  color: #8b95a1;
-}
-
-.record-meta {
+.room-hero {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 196rpx;
+  padding: 24rpx;
+  border-radius: 24rpx;
+  background: $green;
   display: flex;
   align-items: center;
   gap: 12rpx;
-  margin-top: 6rpx;
+}
+
+.role-pill--hero {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.room-number-block {
+  flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.record-meta .record-sub {
-  margin-top: 0;
+.room-number-line {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 
-.record-undone {
-  font-size: 22rpx;
-  color: #dc2626;
+.room-number {
+  font-size: 56rpx;
+  line-height: 1.1;
   font-weight: 700;
+  color: #fff;
+  letter-spacing: 1rpx;
+}
+
+.copy-wrap {
+  width: 44rpx;
+  height: 44rpx;
   flex-shrink: 0;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.score {
-  margin-left: 18rpx;
-  font-size: 42rpx;
-  color: #111827;
-  font-weight: 900;
+.copy-icon {
+  width: 26rpx;
+  height: 26rpx;
 }
 
-.score--plus {
-  color: #15803d;
+.room-sub {
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  font-weight: 500;
+  color: #fff;
 }
 
-.score--minus {
-  color: #dc2626;
+.hero-tile {
+  width: 118rpx;
+  height: 134rpx;
+  flex-shrink: 0;
+  transform: rotate(16deg);
+}
+
+.room-mode {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.mode-line {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.mode-text {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.chevron-right {
+  width: 10rpx;
+  height: 10rpx;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.7);
+  border-right: 2rpx solid rgba(255, 255, 255, 0.7);
+  transform: rotate(45deg);
+}
+
+.segment-switch {
+  margin-top: 22rpx;
+  padding: 6rpx;
+  border-radius: 999rpx;
+  background: #f0f1ec;
+  display: flex;
+}
+
+.segment {
+  flex: 1;
+  height: 76rpx;
+  border-radius: 999rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.segment--active {
+  background: $green;
+  box-shadow: 0 4rpx 12rpx rgba(27, 94, 59, 0.16);
+}
+
+.segment-text {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: $muted;
+}
+
+.segment--active .segment-text {
+  color: #fff;
 }
 
 .panel {
-  padding: 22rpx 24rpx;
-  margin-bottom: 22rpx;
+  margin-top: 22rpx;
+  padding: 24rpx;
+  border-radius: 24rpx;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(31, 41, 55, 0.04);
 }
 
 .panel-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 18rpx;
-  margin-bottom: 14rpx;
+  gap: 16rpx;
 }
 
-.fast-settle {
-  margin-bottom: 18rpx;
-  padding: 18rpx;
-  border-radius: 22rpx;
-  background: #f7fbff;
-  border: 1rpx solid #e9f0f7;
+.panel-title {
+  font-size: 30rpx;
+  line-height: 1.3;
+  font-weight: 700;
+  color: $ink;
 }
 
-.fast-rule-row {
+.panel-tip {
+  font-size: 21rpx;
+  color: $muted;
+}
+
+.rank-row {
+  height: 88rpx;
+  border-bottom: 1rpx solid #f0f2ed;
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 14rpx;
 }
 
-.fast-field {
-  width: 128rpx;
-  height: 66rpx;
-  padding: 0 14rpx;
-  border-radius: 18rpx;
-  background: #fff;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
+.panel .rank-row:first-of-type {
+  margin-top: 12rpx;
+}
+
+.rank-row:last-child {
+  border-bottom: none;
+}
+
+.rank-badge {
+  width: 40rpx;
+  height: 40rpx;
   flex-shrink: 0;
-}
-
-.fast-label {
-  font-size: 22rpx;
-  color: #667085;
-  font-weight: 800;
-}
-
-.fast-input {
-  flex: 1;
-  min-width: 0;
-  height: 66rpx;
-  color: #111827;
-  font-size: 26rpx;
-  font-weight: 900;
-  text-align: right;
-}
-
-.fast-submit-btn {
-  width: 190rpx;
-  flex-shrink: 0;
-  height: 66rpx;
-  line-height: 66rpx;
-  margin: 0 0 0 auto;
-  padding: 0 16rpx;
-  border: 0;
-  border-radius: 18rpx;
-  background: #19324d;
-  color: #fff;
-  font-size: 24rpx;
-  font-weight: 800;
-  box-sizing: border-box;
-}
-
-.fast-submit-btn::after {
-  border: 0;
-}
-
-.winner-list {
+  border-radius: 50%;
   display: flex;
-  gap: 10rpx;
-  margin-top: 14rpx;
-  overflow-x: auto;
-  white-space: nowrap;
-}
-
-.winner-chip {
-  display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 104rpx;
-  height: 52rpx;
-  padding: 0 18rpx;
-  border-radius: 999rpx;
-  background: #fff;
-  border: 1rpx solid #e6edf5;
-  box-sizing: border-box;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #fff;
+}
+
+.rank-badge--gold {
+  background: #f5ad33;
+}
+
+.rank-badge--silver {
+  background: #b9bec2;
+}
+
+.rank-badge--bronze {
+  background: #cd8b5a;
+}
+
+.rank-badge--plain {
+  background: #b9bec2;
+}
+
+.avatar {
+  width: 56rpx;
+  height: 56rpx;
   flex-shrink: 0;
+  border-radius: 50%;
 }
 
-.winner-chip--active {
-  background: #e6f7f1;
-  border-color: rgba(31, 157, 103, 0.28);
+.rank-main {
+  flex: 1;
+  min-width: 0;
 }
 
-.winner-chip-text {
-  max-width: 160rpx;
+.rank-name-line {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.rank-name {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: $ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 23rpx;
-  color: #344054;
-  font-weight: 800;
+}
+
+.owner-tag {
+  flex-shrink: 0;
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  background: $green-soft;
+  font-size: 18rpx;
+  line-height: 1.2;
+  color: $green;
+}
+
+.rank-score {
+  flex-shrink: 0;
+  min-width: 80rpx;
+  text-align: right;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: $green;
+}
+
+.rank-score--minus {
+  color: $orange;
+}
+
+.more-icon {
+  width: 26rpx;
+  height: 26rpx;
+  flex-shrink: 0;
+  margin-left: 4rpx;
+}
+
+.change-row {
+  height: 88rpx;
+  border-bottom: 1rpx solid #f0f2ed;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.change-row:first-of-type {
+  margin-top: 16rpx;
+}
+
+.change-row:last-child {
+  border-bottom: none;
+}
+
+.player-pill {
+  width: 76rpx;
+  height: 56rpx;
+  flex-shrink: 0;
+  border-radius: 14rpx;
+  background: #f5f6f2;
+  text-align: center;
+  line-height: 56rpx;
+  font-size: 25rpx;
+  font-weight: 700;
+  color: $ink;
+}
+
+.step-btn {
+  width: 108rpx;
+  height: 60rpx;
+  flex-shrink: 0;
+  border-radius: 16rpx;
+  background: #eaf5e6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.step-btn text {
+  font-size: 36rpx;
+  line-height: 1;
+  font-weight: 500;
+  color: $green;
+}
+
+.step-btn--active {
+  background: $green;
+}
+
+.step-btn--active text {
+  color: #fff;
+}
+
+.change-input {
+  width: 80rpx;
+  flex: 1;
+  min-width: 60rpx;
+  text-align: center;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: $ink;
+}
+
+.field-placeholder {
+  color: #a0aaa3;
+  font-size: 24rpx;
+}
+
+.tip-row {
+  margin-top: 18rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+}
+
+.tip-icon {
+  width: 26rpx;
+  height: 26rpx;
+}
+
+.tip-text {
+  font-size: 21rpx;
+  color: $muted;
+}
+
+.note-input {
+  height: 72rpx;
+  margin-top: 14rpx;
+  padding: 0 4rpx;
+  font-size: 24rpx;
+  color: $ink;
+}
+
+.primary-btn {
+  position: relative;
+  width: 100%;
+  height: 92rpx;
+  margin: 12rpx 0 0;
+  padding: 0;
+  border-radius: 999rpx;
+  background: $green;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.primary-btn::after {
+  border: none;
+}
+
+.primary-check {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-100%, -50%);
+  margin-left: -70rpx;
+  font-size: 30rpx;
+  color: #fff;
+}
+
+.primary-btn-text {
+  font-size: 28rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+}
+
+.fast-rule-row {
+  margin-top: 20rpx;
+  display: flex;
+  align-items: flex-end;
+  gap: 14rpx;
+}
+
+.fast-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.fast-label {
+  font-size: 21rpx;
+  color: $muted;
+}
+
+.fast-input {
+  height: 72rpx;
+  margin-top: 8rpx;
+  padding: 0 18rpx;
+  border-radius: 14rpx;
+  background: #f7f8f4;
+  font-size: 26rpx;
+  color: $ink;
+}
+
+.small-dark-btn {
+  margin: 0;
+  padding: 0 22rpx;
+  height: 72rpx;
+  border-radius: 14rpx;
+  background: $green;
+  color: #fff;
+  font-size: 24rpx;
+  line-height: 72rpx;
+}
+
+.small-dark-btn::after {
+  border: none;
+}
+
+.winner-list {
+  margin-top: 20rpx;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.winner-chip {
+  padding: 12rpx 22rpx;
+  border-radius: 999rpx;
+  background: #f7f8f4;
+  border: 1rpx solid $line;
+}
+
+.winner-chip--active {
+  background: $green-soft;
+  border-color: #bcd9b5;
+}
+
+.winner-chip-text {
+  font-size: 22rpx;
+  color: $ink;
 }
 
 .winner-chip--active .winner-chip-text {
-  color: #1f9d67;
+  font-weight: 700;
+  color: $green;
 }
 
 .fast-summary {
   display: block;
-  margin-top: 12rpx;
+  margin-top: 16rpx;
   font-size: 21rpx;
-  color: #8b95a1;
-  line-height: 1.35;
+  line-height: 1.5;
+  color: $muted;
 }
 
-.change-list {
-  margin-bottom: 16rpx;
+.member-grid {
+  margin-top: 20rpx;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20rpx;
 }
 
-.change-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 26rpx;
-  color: #374151;
-  font-weight: 700;
+.member-item {
+  width: 108rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
 }
 
-.sign-toggle {
-  width: 72rpx;
-  height: 58rpx;
-  margin: 0 14rpx 0 18rpx;
-  border-radius: 18rpx;
-  border: 1rpx solid rgba(31, 157, 103, 0.18);
-  background: #e8f8f1;
-  box-sizing: border-box;
+.member-avatar-wrap {
+  position: relative;
+}
+
+.member-avatar {
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: 50%;
+}
+
+.member-avatar--empty {
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: 50%;
+  border: 2rpx dashed #cfd8d0;
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
+  font-size: 40rpx;
+  color: #aab5ac;
 }
 
-.sign-toggle--minus {
-  border-color: rgba(220, 38, 38, 0.18);
-  background: #fee8e8;
+.member-owner-tag {
+  position: absolute;
+  left: 50%;
+  bottom: -6rpx;
+  transform: translateX(-50%);
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background: $green-soft;
+  font-size: 17rpx;
+  line-height: 1.4;
+  color: $green;
+  white-space: nowrap;
 }
 
-.sign-toggle-text {
-  color: #15803d;
-  font-size: 34rpx;
-  line-height: 1;
-  font-weight: 900;
-}
-
-.sign-toggle--minus .sign-toggle-text {
-  color: #dc2626;
-}
-
-.change-input,
-.note-input,
-.add-player-input {
-  height: 72rpx;
-  border-radius: 18rpx;
-  background: #f7f9fc;
-  color: #111827;
-  font-size: 26rpx;
-  box-sizing: border-box;
-}
-
-.change-input {
-  width: 150rpx;
-  padding: 0 20rpx;
-  text-align: right;
-}
-
-.note-input {
-  width: 100%;
-  padding: 0 22rpx;
-  margin-bottom: 16rpx;
-}
-
-.input-placeholder {
-  color: #a0a7b2;
-}
-
-.submit-btn {
-  height: 84rpx;
-  line-height: 84rpx;
-  border-radius: 22rpx;
-  background: #19324d;
-  color: #fff;
-  font-size: 28rpx;
-  font-weight: 800;
-  border: 0;
-}
-
-.small-btn,
-.undo-btn {
-  width: 112rpx;
-  height: 60rpx;
-  line-height: 60rpx;
-  border-radius: 18rpx;
-  border: 0;
-  font-size: 23rpx;
-  font-weight: 800;
-}
-
-.mini-btn {
-  width: 66rpx;
-  height: 48rpx;
-  line-height: 48rpx;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 14rpx;
-  background: #e6f7f1;
-  color: #1f9d67;
+.member-name {
+  max-width: 108rpx;
   font-size: 20rpx;
-  font-weight: 800;
+  color: $muted;
   text-align: center;
-  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.mini-btn--seat {
-  background: #eef6ff;
-  color: #2f80ed;
+.member-actions {
+  margin-top: 22rpx;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
 }
 
-.mini-btn--ghost {
-  background: #f3f4f6;
-  color: #6b7280;
+.member-action-picker {
+  display: block;
 }
 
-.mini-btn--danger {
-  background: #fee2e2;
-  color: #dc2626;
+.ghost-btn {
+  margin: 0;
+  padding: 0 24rpx;
+  height: 62rpx;
+  min-width: 120rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  border: 1rpx solid #dde5dc;
+  font-size: 22rpx;
+  line-height: 60rpx;
+  text-align: center;
+  color: $ink;
 }
 
-.small-btn {
-  color: #1f9d67;
-  background: #e6f7f1;
+.ghost-btn::after {
+  border: none;
 }
 
-.small-btn--dark {
-  color: #fff;
-  background: #19324d;
+.ghost-btn--green {
+  display: block;
+  color: $green;
+  background: $green-soft;
+  border-color: #cfe4cb;
 }
 
-.undo-btn {
-  color: #dc2626;
-  background: #fee2e2;
+.record-empty {
+  padding: 32rpx 0;
+  text-align: center;
 }
 
-.add-player {
+.record-empty-text {
+  font-size: 22rpx;
+  color: $muted;
+}
+
+.record-row {
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #f0f2ed;
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  margin-top: 18rpx;
+  justify-content: space-between;
+  gap: 16rpx;
 }
 
-.add-player-input {
-  flex: 1;
-  padding: 0 22rpx;
+.panel .record-row:first-of-type {
+  margin-top: 10rpx;
 }
 
-.empty {
-  padding: 30rpx 0 12rpx;
-  text-align: center;
+.record-row:last-child {
+  border-bottom: none;
 }
 
-.empty-text,
-.error-text {
+.record-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.record-title {
   font-size: 24rpx;
-  color: #8b95a1;
+  line-height: 1.4;
+  color: $ink;
+}
+
+.record-time {
+  font-size: 20rpx;
+  color: $muted;
+}
+
+.undo-btn {
+  flex-shrink: 0;
+  padding: 10rpx 18rpx;
+  border-radius: 999rpx;
+  background: #fff1ee;
+  font-size: 21rpx;
+  color: #e0614b;
 }
 
 .error-block {
-  padding: 18rpx 22rpx;
-  border-radius: 18rpx;
-  background: #fff1f2;
+  margin-top: 20rpx;
 }
 
 .error-text {
-  color: #dc2626;
+  font-size: 22rpx;
+  color: #e0614b;
+}
+
+.scroll-tail {
+  height: 48rpx;
 }
 </style>
